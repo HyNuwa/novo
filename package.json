@@ -12,7 +12,9 @@
     "typecheck": "tsc --noEmit && tsc -p apps/worker && pnpm --filter @novo/web typecheck",
     "lint": "eslint packages apps",
     "format:check": "prettier --check package.json pnpm-workspace.yaml tsconfig.json eslint.config.mjs compose.yaml apps packages",
-    "test": "vitest run"
+    "test": "vitest run",
+    "contracts:test": "cargo test --manifest-path contracts/Cargo.toml",
+    "contracts:build": "stellar contract build --manifest-path contracts/Cargo.toml"
   },
   "devDependencies": {
     "eslint": "9.39.4",
