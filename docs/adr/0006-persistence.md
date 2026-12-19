@@ -1,6 +1,6 @@
 # 0006 · Separate financial evidence from private workspace data
 
-Proposed · 2026-12-18 · [Related specification](../../openspec/specs/dashboard/spec.md)
+Accepted · 2026-12-18 · [Related specification](../../openspec/specs/dashboard/spec.md) · [Stack](0016-application-stack.md)
 
 Use PostgreSQL for private teams, draft terms, invitations, agreement revisions, review records, attempts, verified movements, cursors and a notification outbox. Commit evidence, projection updates and outbox entries together.
 

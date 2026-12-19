@@ -12,11 +12,13 @@
 | 5 · Protected checkout | 3 and 4 | E1–E6: demonstrate deposit, revision, approval, a team release and a disputed milestone with a different split and partial return. Test resolver absence and elapsed review time. |
 | 6 · Pilot | 5 | Run the [verification plan](verification.md) and scorecard with invited teams. Report failures and decide whether to iterate. A direct-only usability study may run earlier but does not qualify the full MVP. |
 
+The [application stack](adr/0016-application-stack.md) is accepted. Start increment 0 with strict TypeScript and Vitest. Integration checks remain pending.
+
 ## Decision register
 
 | Before | Open decision | Evidence to close it |
 | --- | --- | --- |
-| Local foundation | Application stack, hosting and test runner | Record choices and reproduce a clean local test run. |
+| Hosted integration | Hosting for web, worker and PostgreSQL | Demonstrate independent worker restart and database recovery. |
 | Wallet integration | Wallet coverage, recipient cap, Testnet asset issuer and contract | On desktop and mobile, test SEP-10 login, guest payment without login, protected role checks, signing rejection and session invalidation. Verify worker and database recovery separately. |
 | Testnet deployment | Deployment pins, state retention and [fee policy](adr/0009-fees.md) | Rehearse restoration, block unknown code and verify fee disclosure before signing. |
 | Escrow funding | Who will arbitrate, at what cost, and what if unavailable? | Named independent resolver, accepted escalation policy, tested exit path and disclosed lock risk. |

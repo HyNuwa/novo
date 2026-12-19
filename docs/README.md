@@ -43,9 +43,9 @@ Both payment modes are in scope. Decisions are proposed unless marked accepted.
 - [0001 Stellar settlement network](adr/0001-stellar.md) — accepted
 - [0002 Direct settlement](adr/0002-direct-settlement.md)
 - [0003 Payment proof](adr/0003-payment-proof.md)
-- [0004 Use a modular application and a separate contract](adr/0004-application.md)
+- [0004 Use a modular application and a separate contract](adr/0004-application.md) — accepted
 - [0005 Progressive authentication without custody](adr/0005-identity.md) — accepted
-- [0006 Separate financial evidence from private workspace data](adr/0006-persistence.md)
+- [0006 Separate financial evidence from private workspace data](adr/0006-persistence.md) — accepted
 - [0007 Use two constrained payment presets](adr/0007-rules.md)
 - [0008 Reconcile by ledger position and verified event identity](adr/0008-reconciliation.md)
 - [0009 Separate Novo pricing from network and provider costs](adr/0009-fees.md) — accepted
@@ -55,6 +55,7 @@ Both payment modes are in scope. Decisions are proposed unless marked accepted.
 - [0013 Review evidence and escalate silence without automatic payout](adr/0013-milestone-review.md) — accepted policy
 - [0014 Show payment destinations without publishing team records](adr/0014-split-visibility.md) — accepted policy
 - [0015 Separate protected release and resolution routes](adr/0015-protected-splits.md) — proposed
+- [0016 Start with a TypeScript workspace and a separate Rust contract](adr/0016-application-stack.md) — accepted
 
 ## Before the pilot
 
