@@ -1,48 +1,15 @@
-import { afterAll, beforeAll, describe, expect, test } from "vitest";
-import { readFile } from "node:fs/promises";
-import postgres from "postgres";
+import { describe, expect, test } from "vitest";
+import { testStore } from "./fixture.mjs";
 import { wallet } from "../../identity/test/wallet";
 import { createIdentity } from "@novo/identity";
-import { workspaceStore } from "../src/index";
 
 const password = process.env.NOVO_LOCAL_DB_PASSWORD;
 describe.skipIf(!password)("workspace identity on local PostgreSQL", () => {
-  const schema = "test_" + crypto.randomUUID().replaceAll("-", "");
-  const config = {
-    host: "127.0.0.1",
-    port: 55432,
-    database: "novo",
-    username: "novo",
-    password,
-  };
-  const admin = postgres({ ...config, max: 1 });
-  const pg = postgres({
-    ...config,
-    connection: { options: "-c search_path=" + schema },
-  });
+  const { store, pg } = testStore();
   const server = wallet(),
     alice = wallet(),
     bob = wallet();
-  let auth;
-  let created = false;
-
-  beforeAll(async () => {
-    await admin`create schema ${admin(schema)}`;
-    created = true;
-    const [active] = await pg`select current_schema() as name`;
-    if (active.name !== schema) throw new Error("Expected isolated schema");
-    const ddl = await readFile(
-      new URL("../sql/001_identity.sql", import.meta.url),
-      "utf8",
-    );
-    await pg.unsafe(ddl);
-    auth = createIdentity(server.key, "novo.test", workspaceStore(pg));
-  });
-  afterAll(async () => {
-    await pg.end();
-    if (created) await admin`drop schema ${admin(schema)} cascade`;
-    await admin.end();
-  });
+  const auth = createIdentity(server.key, "novo.test", store);
 
   async function login(user = alice) {
     const xdr = await auth.createChallenge(user);
@@ -108,7 +75,7 @@ describe.skipIf(!password)("workspace identity on local PostgreSQL", () => {
 
   test("server signature alone, wrong signer, account, domain or network cannot sign in", async () => {
     const xdr = await auth.createChallenge(alice);
-    const other = createIdentity(server.key, "other.test", workspaceStore(pg));
+    const other = createIdentity(server.key, "other.test", store);
     const wrong = { ...alice, network: "mainnet" };
     await expect(auth.createChallenge(wrong)).rejects.toThrow(
       "Testnet required",
@@ -142,7 +109,7 @@ describe.skipIf(!password)("workspace identity on local PostgreSQL", () => {
 
   test("a session cannot cross authentication domains", async () => {
     const { token, accountId } = await login();
-    const other = createIdentity(server.key, "other.test", workspaceStore(pg));
+    const other = createIdentity(server.key, "other.test", store);
     await expect(
       other.authorizeWorkspaceAccess(token, alice, accountId),
     ).rejects.toThrow("Access denied");

@@ -1,0 +1,41 @@
+import { afterAll, beforeAll } from "vitest";
+import { readFile } from "node:fs/promises";
+import postgres from "postgres";
+import { workspaceStore } from "../src/index";
+
+export function testStore() {
+  const password = process.env.NOVO_LOCAL_DB_PASSWORD;
+  const schema = "test_" + crypto.randomUUID().replaceAll("-", "");
+  const config = {
+    host: "127.0.0.1",
+    port: 55432,
+    database: "novo",
+    username: "novo",
+    password,
+  };
+  const admin = postgres({ ...config, max: 1 });
+  const pg = postgres({
+    ...config,
+    connection: { options: "-c search_path=" + schema },
+  });
+  let created = false;
+
+  beforeAll(async () => {
+    await admin`create schema ${admin(schema)}`;
+    created = true;
+    const [active] = await pg`select current_schema() as name`;
+    if (active.name !== schema) throw new Error("Expected isolated schema");
+    const ddl = await readFile(
+      new URL("../sql/001_identity.sql", import.meta.url),
+      "utf8",
+    );
+    await pg.unsafe(ddl);
+  });
+  afterAll(async () => {
+    await pg.end();
+    if (created) await admin`drop schema ${admin(schema)} cascade`;
+    await admin.end();
+  });
+
+  return { store: workspaceStore(pg), pg };
+}
