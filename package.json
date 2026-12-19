@@ -6,9 +6,12 @@
     "node": "24.x"
   },
   "scripts": {
-    "typecheck": "tsc --noEmit",
-    "lint": "eslint packages",
-    "format:check": "prettier --check package.json pnpm-workspace.yaml tsconfig.json eslint.config.mjs packages",
+    "dev": "pnpm --filter @novo/web dev",
+    "build": "pnpm --filter @novo/web build",
+    "db:check": "pnpm --filter @novo/worker db:check",
+    "typecheck": "tsc --noEmit && tsc -p apps/worker && pnpm --filter @novo/web typecheck",
+    "lint": "eslint packages apps",
+    "format:check": "prettier --check package.json pnpm-workspace.yaml tsconfig.json eslint.config.mjs compose.yaml apps packages",
     "test": "vitest run"
   },
   "devDependencies": {

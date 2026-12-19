@@ -1,6 +1,6 @@
 # Delivery roadmap
 
-**Next deliverable:** local acceptance tests for [direct settlement](../openspec/specs/settlement/spec.md), not a production launch. These are proposed increments, not dates or completed features. [Scope codes](scope.md) map to [OpenSpec](README.md).
+**Current increment:** [local foundations](local-development.md). Local [direct settlement](../packages/domain/README.md) examples are simulations, not proof of on-chain execution. [Scope codes](scope.md) map to [OpenSpec](README.md).
 
 | Increment | Depends on | Deliverable and acceptance test |
 | --- | --- | --- |
@@ -12,7 +12,7 @@
 | 5 · Protected checkout | 3 and 4 | E1–E6: demonstrate deposit, revision, approval, a team release and a disputed milestone with a different split and partial return. Test resolver absence and elapsed review time. |
 | 6 · Pilot | 5 | Run the [verification plan](verification.md) and scorecard with invited teams. Report failures and decide whether to iterate. A direct-only usability study may run earlier but does not qualify the full MVP. |
 
-The [application stack](adr/0016-application-stack.md) is accepted. Start increment 0 with strict TypeScript and Vitest. Integration checks remain pending.
+The [application stack](adr/0016-application-stack.md) is accepted. Integration checks remain pending.
 
 ## Decision register
 

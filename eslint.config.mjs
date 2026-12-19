@@ -1,3 +1,6 @@
 import tseslint from "typescript-eslint";
 
-export default tseslint.configs.recommended;
+export default [
+  { ignores: ["**/.next/**", "**/next-env.d.ts"] },
+  ...tseslint.configs.recommended,
+];
