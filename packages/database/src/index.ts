@@ -1,7 +1,25 @@
 import type { WorkspaceStore } from "@novo/identity";
 import { sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/postgres-js";
-import type { Sql } from "postgres";
+import postgres, { type Sql } from "postgres";
+
+export function localWorkspaceStore(password: string, schema = "public") {
+  if (!/^[a-z][a-z0-9_]{0,62}$/.test(schema))
+    throw new Error("Invalid workspace schema");
+  return workspaceStore(
+    postgres({
+      host: "127.0.0.1",
+      port: 55432,
+      database: "novo",
+      username: "novo",
+      password,
+      connection: { options: "-c search_path=" + schema },
+      max: 4,
+      idle_timeout: 20,
+      connect_timeout: 3,
+    }),
+  );
+}
 
 export function workspaceStore(client: Sql): WorkspaceStore {
   const db = drizzle(client);

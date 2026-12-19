@@ -26,6 +26,30 @@ Do not commit credentials.
 
 This smoke check does not start reconciliation or apply migrations.
 
+## Testnet sign-in API
+
+In a fresh local schema, apply [the identity tables](../packages/database/sql/001_identity.sql)
+once. Set the following in the server shell, not in public client variables:
+
+- `NOVO_ORIGIN`: exact browser origin without a trailing slash. Use HTTPS except
+  for local development on `http://127.0.0.1:3000` or localhost.
+- `NOVO_AUTH_SECRET`: a dedicated disposable Stellar server signing seed, never a payer key.
+- `NOVO_LOCAL_DB_PASSWORD`: the local password above. `NOVO_DB_SCHEMA` selects an
+  optional isolated schema (default `public`).
+
+Start with `pnpm dev`. POST JSON from the same origin and retain browser cookies.
+
+| Endpoint | Request | Success |
+| --- | --- | --- |
+| POST /api/auth/challenge | Classic `account` and full Testnet passphrase as `network` | `xdr` for local signing, five-minute challenge cookie |
+| POST /api/auth/verify | Same fields plus `signedXdr` and challenge cookie | `accountId` and one-hour HttpOnly session cookie |
+| GET /api/auth/session | Session cookie and current `X-Novo-Account`, `X-Novo-Network` headers | Verified `accountId` only |
+| POST /api/auth/logout | Empty JSON object | Revokes the session and clears both cookies |
+
+Report actual wallet changes immediately and call logout on disconnect. Never
+send the challenge to the ledger. Run `pnpm test` with the local database password
+set to include the isolated PostgreSQL and route suites; otherwise they are skipped.
+
 ## Stellar contracts
 
 Before contract development, verify `rustc --version`, `cargo --version`,

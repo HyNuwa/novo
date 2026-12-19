@@ -6,6 +6,12 @@ import {
   WebAuth,
 } from "@stellar/stellar-sdk";
 
+export const signingKey = (secret: string) => Keypair.fromSecret(secret);
+
+export function challengeId(xdr: string) {
+  return hex(new Transaction(xdr, Networks.TESTNET).hash());
+}
+
 export function assertNetwork(network: string) {
   if (network !== Networks.TESTNET) throw new Error("Testnet required");
 }
