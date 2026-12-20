@@ -29,7 +29,7 @@ Novo SHALL accept an optional positive early price below the base price with a f
 - **THEN** publication is blocked and the invalid field is identified
 
 ### Requirement: Freeze a reusable split
-Novo SHALL snapshot the ordered recipients and their positive integer shares totaling 10,000 basis points, rejecting duplicate destinations and zero payouts at any offered price.
+For new direct links, Novo SHALL snapshot 1–16 unique ordered recipients (including the creator if paid) and their positive integer shares totaling 10,000 basis points, rejecting duplicate destinations and zero payouts at any offered price.
 
 #### Scenario: Team changes after publication
 - **WHEN** the creator changes a saved team from 70/30 to 60/40

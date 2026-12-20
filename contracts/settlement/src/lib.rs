@@ -7,6 +7,7 @@ use soroban_sdk::{contract, contracterror, contractimpl, contracttype, token, Ad
 
 /// Interface version exposed to off-chain adapters.
 pub const INTERFACE_VERSION: u32 = 1;
+const MAX_DIRECT_RECIPIENTS: u32 = 16;
 
 #[contracterror]
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
@@ -88,6 +89,9 @@ fn allocate(env: &Env, terms: &Terms, price: i128) -> Result<Vec<i128>, Error> {
 }
 
 fn validate(env: &Env, terms: &Terms) -> Result<(), Error> {
+    if terms.recipients.len() > MAX_DIRECT_RECIPIENTS {
+        return Err(Error::Invalid);
+    }
     let now = env.ledger().timestamp();
     let asset: Address = env.storage().instance().get(&Config::Asset).ok_or(Error::Missing)?;
     if terms.base <= 0 || terms.asset != asset || terms.expires <= now {

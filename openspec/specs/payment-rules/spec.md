@@ -11,7 +11,7 @@ Keep price previews and executable terms consistent across both modes. See [MVP 
 | Price | One positive base amount | Fixed principal equal to the sum of at least two positive milestones |
 | Time | Required expiry; optional earlier cutoff | Seven-day review per formal submission; no direct price window |
 | Early payment | Optional single lower amount and cutoff together | Not allowed |
-| Distribution | One recipient at 100% or an ordered fixed split | One recipient at 100% or a frozen team split per milestone |
+| Distribution | One recipient at 100% or an ordered fixed split of up to 16 destinations | One recipient at 100% or a frozen team split per milestone |
 | Review | Not allowed | Criteria, evidence requirements, revision allowance and independent resolver required |
 | Settlement | One immediate atomic distribution | Upfront funding, then separate approval and release or dispute resolution |
 | Release on silence | Not applicable | Not allowed |
@@ -60,6 +60,12 @@ Novo SHALL bind each published link or accepted agreement to its rule version an
 
 ### Requirement: Preserve precision
 Novo SHALL evaluate prices in integer asset units, reject excess fractional digits or overflow, and use the [settlement](../settlement/spec.md) rounding rule in previews.
+
+#### Scenario: Direct recipient limit
+- **WHEN** a creator previews otherwise valid direct terms with 16 ordered destinations
+- **THEN** the preview preserves their order and allows publication
+- **WHEN** the same total is divided among 17 unique destinations with positive credits
+- **THEN** the preview blocks publication and the contract independently rejects the terms
 
 #### Scenario: Boundary preview
 - **WHEN** a direct quote has prices 450 and 500 and a 70/30 split

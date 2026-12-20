@@ -8,6 +8,10 @@ Use a Stellar smart contract (Soroban) to enforce single-use terms and distribut
 
 Classic transactions support atomic payments and time bounds. Two different wallets can still construct distinct transactions for one URL. The contract gives them a shared record of whether that request was paid. A server-only lock would instead require trusting Novo for uniqueness.
 
+## Direct pilot limit
+
+Limit new direct links to 16 unique payout addresses, counting the creator only when paid. Local [resource measurements](../../contracts/settlement/testnet.md) showed successful payments to 32 destinations but failures at 48 and 64 after publication. Choosing 16 leaves room for real authorization and restoration; it is a product limit, not a verified network maximum. Reassess after simulation. Do not apply it to generic split arithmetic, escrow, or reading existing records.
+
 ## Consequences
 
 - Bind publication to the creator's authorization. Bind each payment to the network, contract, link, payer, asset and exact price. Read destinations from frozen terms, not checkout input.
