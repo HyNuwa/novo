@@ -1763,10 +1763,27 @@ export function EscrowClient({ agreementId }: { agreementId: string }) {
                       ms.ownBps !== undefined && (
                         <div className="es-notice">
                           <span className="nv-label">Your share</span>
-                          <p className="es-tabular">
-                            <strong>{formatBps(ms.ownBps)}</strong> ·{" "}
-                            {formatStroops(ms.ownCredit ?? "0")} USDC gross
-                          </p>
+                          {ms.status === "released" ||
+                          ms.status === "resolved" ? (
+                            <p className="es-tabular">
+                              <strong>{formatBps(ms.ownBps)}</strong> · Settled
+                              net: {formatStroops(ms.ownCredit ?? "0")} USDC
+                            </p>
+                          ) : (
+                            <p className="es-tabular">
+                              <strong>{formatBps(ms.ownBps)}</strong> ·
+                              Estimated net (if released):{" "}
+                              {formatStroops(
+                                ((BigInt(ms.amount) -
+                                  (BigInt(ms.amount) *
+                                    BigInt(agreement.feeBps)) /
+                                    10_000n) *
+                                  BigInt(ms.ownBps)) /
+                                  10_000n,
+                              )}{" "}
+                              USDC
+                            </p>
+                          )}
                         </div>
                       )
                     )}
@@ -1807,7 +1824,7 @@ export function EscrowClient({ agreementId }: { agreementId: string }) {
                                     <div className="es-row">
                                       <strong>Submission v{sub.version}</strong>
                                       <span className="es-fine">
-                                        {sub.submittedAt}
+                                        {formatUnix(sub.submittedAt)}
                                       </span>
                                     </div>
                                     {sub.evidence.map((ev) => (
@@ -1820,7 +1837,7 @@ export function EscrowClient({ agreementId }: { agreementId: string }) {
                                         </span>
                                         {isSafeHttpsUrl(ev.reference) ? (
                                           <a
-                                            className="es-code"
+                                            className="es-code es-evidence-link"
                                             href={ev.reference}
                                             target="_blank"
                                             rel="noopener noreferrer"
@@ -1848,7 +1865,7 @@ export function EscrowClient({ agreementId }: { agreementId: string }) {
                                         {fb.targetVersion}
                                       </strong>
                                       <span className="es-fine">
-                                        {fb.requestedAt}
+                                        {formatUnix(fb.requestedAt)}
                                       </span>
                                     </div>
                                     <p className="es-fine">
@@ -1894,7 +1911,7 @@ export function EscrowClient({ agreementId }: { agreementId: string }) {
                           </div>
                         )}
                         {ms.settledCredits && ms.settledCredits.length > 0 && (
-                          <ul className="es-list">
+                          <ul className="es-list es-receipt-credits">
                             {ms.settledCredits.map((c) => (
                               <li key={c.address}>
                                 <div className="es-row">

@@ -160,6 +160,20 @@
   word-break: break-word;
 }
 
+.novo .es-evidence-link {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  touch-action: manipulation;
+  overflow-wrap: anywhere;
+  word-break: break-word;
+}
+
+.novo .es-receipt-credits {
+  border-top: 1px solid var(--positive);
+  padding-top: var(--u2);
+}
+
 .novo .es-notice {
   border: 1px solid var(--divider);
   border-radius: var(--radius-control);
