@@ -204,7 +204,7 @@ export function describeAgreementNextActor(
   hasExcess: boolean,
 ): string {
   if (hasExcess || status === "needs_reconciliation") {
-    return "Next: Creator reconciles excess balance on-chain.";
+    return "Next: 2-of-3 multisig resolver reconciles excess balance once all milestones are terminal.";
   }
   switch (status) {
     case "draft":
@@ -247,7 +247,7 @@ export function describeMilestoneNextActor(
     case "overdue":
       return "Overdue: Review window elapsed. No automatic payout occurs; client or creator may escalate, or client may approve.";
     case "approved":
-      return "Next: Client or creator triggers Release funds (separate action from approval).";
+      return "Next: Client triggers Release funds (separate action from approval).";
     case "released":
       return "Settled: Funds released to payout destinations.";
     case "disputed":

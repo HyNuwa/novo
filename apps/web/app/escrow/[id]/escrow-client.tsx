@@ -304,7 +304,7 @@ export function EscrowClient({ agreementId }: { agreementId: string }) {
     Record<number, { clientUsdc: string; teamUsdc: string }>
   >({});
   const [signedResolveXdr, setSignedResolveXdr] = useState<
-    Record<number, string>
+    Record<string, string>
   >({});
 
   const endSession = useCallback((message = "") => {
@@ -843,11 +843,14 @@ export function EscrowClient({ agreementId }: { agreementId: string }) {
         return;
       }
       setPreparedState(null);
-      if (state.milestoneIndex !== undefined && state.action === "resolve") {
-        const idx = state.milestoneIndex;
+      if (state.action === "resolve" || state.action === "withdraw_excess") {
+        const msKey =
+          state.milestoneIndex !== undefined
+            ? String(state.milestoneIndex)
+            : "excess";
         setSignedResolveXdr((prev) => {
           const next = { ...prev };
-          delete next[idx];
+          delete next[msKey];
           return next;
         });
       }
@@ -877,12 +880,13 @@ export function EscrowClient({ agreementId }: { agreementId: string }) {
 
   function renderSimulationPreview(state: PreparedState) {
     const { prepared } = state;
-    const isResolve = state.action === "resolve";
-    const key = `submit-${state.action}-${state.milestoneIndex ?? "ag"}`;
-    const pasted =
+    const isMultisig = Boolean(prepared.multisigRequired);
+    const msKey =
       state.milestoneIndex !== undefined
-        ? (signedResolveXdr[state.milestoneIndex] ?? "")
-        : "";
+        ? String(state.milestoneIndex)
+        : "excess";
+    const key = `submit-${state.action}-${state.milestoneIndex ?? "ag"}`;
+    const pasted = isMultisig ? (signedResolveXdr[msKey] ?? "") : "";
     return (
       <div className="es-notice">
         <span className="nv-label">
@@ -977,7 +981,7 @@ export function EscrowClient({ agreementId }: { agreementId: string }) {
           <strong>0.00 USDC</strong>
         </div>
 
-        {isResolve && state.milestoneIndex !== undefined && (
+        {isMultisig && (
           <div className="es-stack">
             <p className="es-fine">
               2-of-3 multisig required: share the unsigned XDR below with a
@@ -985,11 +989,11 @@ export function EscrowClient({ agreementId }: { agreementId: string }) {
               signed envelope.
             </p>
             <div className="es-field-group">
-              <label htmlFor={`prepared-xdr-${state.milestoneIndex}`}>
+              <label htmlFor={`prepared-xdr-${msKey}`}>
                 Unsigned prepared XDR
               </label>
               <textarea
-                id={`prepared-xdr-${state.milestoneIndex}`}
+                id={`prepared-xdr-${msKey}`}
                 className="nv-field es-textarea es-code"
                 readOnly
                 value={prepared.xdr}
@@ -1009,18 +1013,17 @@ export function EscrowClient({ agreementId }: { agreementId: string }) {
               </button>
             </div>
             <div className="es-field-group">
-              <label htmlFor={`signed-xdr-${state.milestoneIndex}`}>
+              <label htmlFor={`signed-xdr-${msKey}`}>
                 Paste 2-of-3 signed XDR
               </label>
               <textarea
-                id={`signed-xdr-${state.milestoneIndex}`}
+                id={`signed-xdr-${msKey}`}
                 className="nv-field es-textarea es-code"
                 placeholder="AAAA…"
                 value={pasted}
                 onChange={(e) => {
                   const val = e.target.value;
-                  const idx = state.milestoneIndex!;
-                  setSignedResolveXdr((prev) => ({ ...prev, [idx]: val }));
+                  setSignedResolveXdr((prev) => ({ ...prev, [msKey]: val }));
                 }}
               />
             </div>
@@ -1035,7 +1038,9 @@ export function EscrowClient({ agreementId }: { agreementId: string }) {
               >
                 {busyAction === `${key}-pasted`
                   ? "Submitting…"
-                  : "Submit signed resolution"}
+                  : state.action === "withdraw_excess"
+                    ? "Submit signed withdrawal"
+                    : "Submit signed resolution"}
               </button>
             </div>
           </div>
@@ -1044,14 +1049,14 @@ export function EscrowClient({ agreementId }: { agreementId: string }) {
         <div className="es-actions">
           <button
             className="nv-button"
-            data-kind={isResolve ? "outline" : undefined}
+            data-kind={isMultisig ? "outline" : undefined}
             type="button"
             disabled={!!busyAction}
             onClick={() => void handleSignAndSubmit(state, key)}
           >
             {busyAction === key
               ? "Submitting…"
-              : isResolve
+              : isMultisig
                 ? "Sign with connected wallet"
                 : state.action === "fund"
                   ? "Sign & fund escrow"
@@ -1303,8 +1308,9 @@ export function EscrowClient({ agreementId }: { agreementId: string }) {
                     {formatStroops(agreement.excessAmount)} USDC
                   </strong>
                   <p>
-                    Funded balance exceeds agreement principal. Withdraw the
-                    excess balance before closing the agreement.
+                    Funded balance exceeds agreement principal. Once all
+                    milestones are terminal, the 2-of-3 multisig resolver can
+                    withdraw the excess balance.
                   </p>
                 </div>
               )}
@@ -1576,9 +1582,12 @@ export function EscrowClient({ agreementId }: { agreementId: string }) {
                   </div>
                 )}
 
-              {agreement.role === "creator" &&
+              {agreement.role === "resolver" &&
                 agreement.escrowContractId &&
-                BigInt(agreement.excessAmount) > 0n && (
+                BigInt(agreement.excessAmount) > 0n &&
+                agreement.milestones.every(
+                  (m) => m.status === "released" || m.status === "resolved",
+                ) && (
                   <div className="es-action-box">
                     <span className="nv-label">Reconcile excess balance</span>
                     <p className="es-tabular">
@@ -1649,8 +1658,7 @@ export function EscrowClient({ agreementId }: { agreementId: string }) {
                   (ms.status === "review" || ms.status === "overdue") &&
                   !!agreement.escrowContractId;
                 const canRelease =
-                  (agreement.role === "client" ||
-                    agreement.role === "creator") &&
+                  agreement.role === "client" &&
                   ms.status === "approved" &&
                   !!agreement.escrowContractId;
                 const canDispute =

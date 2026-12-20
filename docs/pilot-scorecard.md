@@ -1,0 +1,47 @@
+# Pilot verification scorecard
+
+**Date:** `2026-12-20`
+**Branch:** `feat/pilot-verification` (built on `master` `bf075af` + worker recovery commit `132a085`)
+**Environment:** Stellar Testnet (`Test SDF Network ; September 2015`, protocol `30`), Circle Testnet USDC SAC, isolated PostgreSQL schemas (`001`–`004`), and Chrome headless Playwright audits. Protected checkout stays **disabled by default** unless `NOVO_PROTECTED_CHECKOUT_ENABLED=true`.
+
+> This scorecard records Testnet pilot verification only. It does not authorize mainnet or real-money use.
+
+## Threat-model proof matrix
+
+Covers all 11 rows from [verification.md](verification.md).
+
+| Threat or failure                   | Status                   | Evidence                                                                                                                                                                                                                                                                                                                                                                                   |
+| ----------------------------------- | ------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Replayed login or leaked invitation | Verified                 | `packages/identity/src/index.test.ts`, `apps/web/test/auth.test.mjs`, `apps/web/test/protected-routes.test.mjs`; Chrome audit confirmed `0` `/api/escrow` calls and `0` leaked strings on unauthenticated `/escrow/[id]` (`390/1440 px`) and generic `403 Access unavailable` for an unrelated wallet.                                                                                     |
+| Substituted contract or transfer    | Verified                 | `apps/web/test/direct-settlement.test.mjs`, `apps/web/test/protected-escrow.test.mjs`, `apps/worker/test/escrow-reconcile.test.mjs` verify pinned WASM hashes (direct `eb3e79d4...`, Trustless Work V2 `3d924165...`, release `0e402fe5...`, resolution `0b03e8db...`), asset SAC, route `Config`, roles, and signed envelope intent before signing/projecting.                            |
+| Duplicate or stale payment          | Verified                 | `packages/domain/src/index.test.ts`, `packages/database/test/direct.test.mjs`, `apps/web/test/direct-routes.test.mjs`, `contracts/settlement` (`12/12` tests) reject stale quotes, exact expiry, cancellation races, and replay.                                                                                                                                                           |
+| Unreceivable split                  | Verified                 | `contracts/settlement` (`failed_second_transfer_rolls_back_then_retry_wins_once`, `missing_trustline_rolls_back_then_same_link_can_settle`) and [Experiment 3](testnet-evidence.md) (missing-trustline atomic rollback `#13` followed by successful retry after trustline creation).                                                                                                       |
+| Protected payout failure            | Verified                 | `contracts/escrow-release` (`12/12`), `contracts/escrow-resolution` (`9/9`), and [Experiment 3](testnet-evidence.md) verify exact stroop conservation, rollback on failing transfers, zero unrelated-balance interference, and post-settlement zero residual balances.                                                                                                                     |
+| Lost or duplicated observations     | Verified                 | `apps/worker/test/reconcile.test.mjs`, `apps/worker/test/escrow-reconcile.test.mjs`, `packages/database/test/reconciliation.test.mjs`, and `packages/database/test/escrow.test.mjs` prove durable cursors, idempotent replay, recovery of confirmed-but-unapplied attempts (`escrowRecoveryQueue` + `status = 'pending'` finalization guard), and explicit retention/missing-history gaps. |
+| Review abuse or unavailable signer  | Verified (Testnet pilot) | `packages/domain/src/escrow.test.ts`, `packages/database/test/escrow.test.mjs`, and [Experiment 4](testnet-evidence.md) (`1-of-3` `TxBadAuth` and `2-of-3` backup signer recovery on `GAR2WCLT...`, tx `84605469...`). Overdue reviews (168h) expose escalation without automatic payout.                                                                                                  |
+| Incorrect fees or resolution        | Verified                 | `packages/domain/src/escrow.test.ts`, `apps/web/test/escrow-format.test.mjs`, `apps/worker/test/escrow-reconcile.test.mjs`, and [Experiments 3–4](testnet-evidence.md) match the `30 bps` (`0.3%`) gross-input fee convention, `0.00 USDC` Novo fee, and exact integer splits across release, partial refund, and 100% refund.                                                             |
+| Evidence leak                       | Verified                 | `packages/database/test/escrow.test.mjs`, `apps/web/test/protected-routes.test.mjs`, and Chrome `kero-audit` confirm private `/escrow/[id]` gates, resolver visibility restricted to `disputed`/`resolved` milestones, creator/resolver-only post-resolution evidence purge, and `https:`-only clickable evidence links.                                                                   |
+| Team data leak                      | Verified                 | `apps/web/test/workspace-activity-routes.test.mjs`, `apps/web/test/workspace-links-routes.test.mjs`, `packages/database/test/escrow.test.mjs`, and Chrome cross-account switch check (`creator` -> `Sign out` -> `client` in the same browser context): zero private team labels survive; `Release funds` is `client`-only and terminal excess withdrawal is `resolver`-only.              |
+| Archived state or provider change   | Partial — operator check | `contracts/settlement` (`archived_records_restore_without_reopening_or_reusing_ids`), `apps/worker/test/escrow-reconcile.test.mjs` (substituted WASM raises gaps without altering DB), and [Experiment 3](testnet-evidence.md) cover code substitution and archive behavior; hosted database restoration and live RPC archive drills remain pending before a hosted pilot.                 |
+
+## Verification layers summary
+
+1. **Domain:** `packages/domain/src/index.test.ts`, `packages/domain/src/escrow.test.ts`, `packages/domain/src/settlement.test.mjs`, `apps/web/test/escrow-format.test.mjs` verify quote schedules, integer remainder, `0.3%` escrow fee math, 168h review deadlines, bounded revisions, and reconciliation totals.
+2. **Contract (`pnpm contracts:test`):** `33/33` passed (`novo-escrow-release` `12/12`, `novo-escrow-resolution` `9/9`, `novo-settlement` `12/12`).
+3. **Integration (`pnpm test`):** `22/22` test files, `107/107` tests, `0` skipped against isolated PostgreSQL schemas and mocked Stellar RPC (covering identity, direct routes, protected routes, worker direct + escrow reconciliation, and crash recovery).
+4. **Browser (headless Chrome + Playwright):**
+   - `/escrow/[id]` and `/workspace` `kero-audit` (`320/390/1440 px` + `prefers-reduced-motion: reduce`): `TOTAL_AUDIT_FINDINGS=0`, `0` overflow, `0` console/page errors on authenticated roles, `activeMotionCount=0`.
+   - Cross-account switch (`creator` -> `client` in same context): `creatorSeesLabels=true`, `creatorReleaseButtons=0`, `clientHidesLabels=true`, `clientApproveButtons=1`, `clientReleaseButtons=1`.
+   - Wallet signing rejection & delayed confirmation (`202 pending`): `postsAfterReject=0` (`Signature cancelled. No transaction was submitted.`), `postsAfterPending=1` (`pending confirmation` shown cleanly), `0` page errors.
+   - Terminal `needs_reconciliation` excess agreement: `creatorHidesReconcile=true`, `resolverSeesReconcile=true`, `resolverFindings={}`.
+5. **Testnet (`docs/testnet-evidence.md`):** Experiments 1–4 executed on Stellar Testnet with Circle Testnet USDC and pinned WASMs, recording exact ledgers, tx hashes, signer roles, stroop deltas, and residual balances.
+
+## Known scope limits & open decisions
+
+These items remain open for a **hosted pilot** or **production** and are intentionally separated from passing Testnet/local checks:
+
+- **Hosting & recovery drill:** Select hosting for `web`, `worker`, and PostgreSQL, then rehearse independent worker restart and full database backup/restore.
+- **Local `public` schema migration:** `packages/database/sql/004_protected_escrow.sql` is tested in isolated schemas only; apply it to `public` only when enabling the local pilot flag.
+- **Long-term private evidence storage:** Current MVP stores evidence references/hashes in PostgreSQL with creator/resolver post-resolution purge; external private file storage, retention windows, and dispute-hold policies remain open.
+- **Excess withdrawal ledger record:** `escrow_attempts` records `withdraw_excess` transactions, not a separate excess credit table; operators must verify final on-chain balances for agreements flagged `needs_reconciliation` (documented in `apps/worker/README.md`).
+- **Real-money production gate:** Requires separate security review, operational ownership, legal assessment, and explicit authorization (not a pilot milestone).

@@ -1,12 +1,12 @@
 # Novo | MVP documentation
 
-Novo lets teams share a direct payment request or an agreement that holds funds for milestone review. The product is not implemented. Two isolated [Stellar Testnet experiments](testnet-evidence.md) demonstrated disputes and fixed team payouts in test XLM, not a complete checkout or USDC integration.
+Novo lets teams share a direct payment request or a protected milestone agreement on Stellar Testnet. Increments 0–5 (direct checkout, reconciliation worker, escrow qualification, and gated protected checkout) are implemented and verified; see [Testnet evidence](testnet-evidence.md) and the [pilot scorecard](pilot-scorecard.md) for current proofs and open hosted-pilot decisions.
 
 ## Planning guide
 
 1. [Product requirements and pilot measures](prd.md) → [User journeys and design direction](experience.md)
 2. [Architecture, contracts and data](architecture.md) → [State transitions](states.md)
-3. [Threats and verification](verification.md) → [Delivery roadmap and open decisions](roadmap.md)
+3. [Threats and verification](verification.md) → [Pilot scorecard](pilot-scorecard.md) → [Delivery roadmap and open decisions](roadmap.md)
 
 [Product scope](scope.md) · [Glossary](../GLOSSARY.md) · [Market research](research.md) · [Integration research and pilot gates](research-mvp.md)
 
@@ -17,22 +17,22 @@ Novo lets teams share a direct payment request or an agreement that holds funds 
 
 ## OpenSpec drafts
 
-| Scope | Capability |
-| --- | --- |
-| A1 | [Sign-in](../openspec/specs/authentication/spec.md) |
-| A2 | [Wallet readiness](../openspec/specs/wallet-management/spec.md) |
-| Q1–Q2 | [Direct quotes](../openspec/specs/payment-links/spec.md) |
-| Q4 | [Rule compatibility](../openspec/specs/payment-rules/spec.md) |
-| Q3 | [Teams](../openspec/specs/teams/spec.md) |
-| Q5 | [Cancel and replace](../openspec/specs/link-lifecycle/spec.md) |
-| P1 | [Checkout](../openspec/specs/checkout/spec.md) |
-| P2 | [Direct distribution](../openspec/specs/settlement/spec.md) |
+| Scope | Capability                                                           |
+| ----- | -------------------------------------------------------------------- |
+| A1    | [Sign-in](../openspec/specs/authentication/spec.md)                  |
+| A2    | [Wallet readiness](../openspec/specs/wallet-management/spec.md)      |
+| Q1–Q2 | [Direct quotes](../openspec/specs/payment-links/spec.md)             |
+| Q4    | [Rule compatibility](../openspec/specs/payment-rules/spec.md)        |
+| Q3    | [Teams](../openspec/specs/teams/spec.md)                             |
+| Q5    | [Cancel and replace](../openspec/specs/link-lifecycle/spec.md)       |
+| P1    | [Checkout](../openspec/specs/checkout/spec.md)                       |
+| P2    | [Direct distribution](../openspec/specs/settlement/spec.md)          |
 | E1–E6 | [Escrow and milestones](../openspec/specs/escrow-milestones/spec.md) |
-| P3 | [Verified receipts](../openspec/specs/payment-tracking/spec.md) |
-| F1 | [Activity](../openspec/specs/dashboard/spec.md) |
-| F2 | [Notifications](../openspec/specs/notifications/spec.md) |
-| F3 | [Recovery](../openspec/specs/recovery/spec.md) |
-| F4 | [Security and privacy](../openspec/specs/security-privacy/spec.md) |
+| P3    | [Verified receipts](../openspec/specs/payment-tracking/spec.md)      |
+| F1    | [Activity](../openspec/specs/dashboard/spec.md)                      |
+| F2    | [Notifications](../openspec/specs/notifications/spec.md)             |
+| F3    | [Recovery](../openspec/specs/recovery/spec.md)                       |
+| F4    | [Security and privacy](../openspec/specs/security-privacy/spec.md)   |
 
 Run `openspec validate --specs --strict --no-interactive` from the repository root. Validation checks document structure, not product behavior.
 
