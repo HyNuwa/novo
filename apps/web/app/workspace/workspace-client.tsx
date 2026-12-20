@@ -3,6 +3,16 @@
 import Image from "next/image";
 import Link from "next/link";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import {
+  STELLAR_ADDR_RE,
+  formatBps,
+  formatStroops,
+  formatUnix,
+  formatXlm,
+  parsePercentBps,
+  parseUsdcSafe,
+  previewReleaseBreakdown,
+} from "../../lib/escrow-format";
 import logo from "../../design/novo.svg";
 import type {
   connect as connectWallet,
@@ -155,44 +165,41 @@ function describeNotice(item: WorkspaceNoticeItem): string {
   return `Retention gap: ${reason}`;
 }
 
-const STROOPS = 10_000_000n;
-const USDC_RE = /^\d+(?:\.\d{1,7})?$/;
-const PCT_RE = /^\d+(?:\.\d{1,2})?$/;
+type WorkspaceEscrowSummary = {
+  id: string;
+  role: "creator" | "client" | "collaborator" | "resolver";
+  status: string;
+  merchantName: string;
+  title: string;
+  principal: string;
+  heldAmount: string;
+  releasedAmount: string;
+  returnedAmount: string;
+};
+
+type EscrowState = {
+  status: "idle" | "ready" | "disabled" | "error";
+  heldInEscrow: string;
+  agreements: WorkspaceEscrowSummary[];
+  loading: boolean;
+};
+
+type CriterionDraft = {
+  id: string;
+  label: string;
+  requiredEvidence: string;
+};
+
+type MilestoneDraft = {
+  id: string;
+  title: string;
+  amountUsdc: string;
+  revisionAllowance: string;
+  criteria: CriterionDraft[];
+};
+
+const ESCROW_FEE_BPS = 30n;
 const STELLAR_PUB_RE = /^G[A-Z2-7]{55}$/;
-
-function parseUsdcSafe(raw: string): bigint | null {
-  const trimmed = raw.trim();
-  if (!USDC_RE.test(trimmed)) return null;
-  const [whole = "0", frac = ""] = trimmed.split(".");
-  const stroops = BigInt(whole) * STROOPS + BigInt(frac.padEnd(7, "0"));
-  return stroops > 0n ? stroops : null;
-}
-
-function parsePercentBps(raw: string): number | null {
-  const trimmed = raw.trim();
-  if (!PCT_RE.test(trimmed)) return null;
-  const [whole = "0", frac = ""] = trimmed.split(".");
-  const bps = Number(whole) * 100 + Number(frac.padEnd(2, "0"));
-  return Number.isSafeInteger(bps) && bps > 0 && bps <= 10_000 ? bps : null;
-}
-
-function formatStroops(raw: bigint | string): string {
-  const value = typeof raw === "bigint" ? raw : BigInt(raw);
-  const whole = value / STROOPS;
-  const frac = (value % STROOPS)
-    .toString()
-    .padStart(7, "0")
-    .replace(/0+$/, "")
-    .padEnd(2, "0");
-  return `${whole.toString()}.${frac}`;
-}
-
-function formatXlm(raw: string): string {
-  const value = BigInt(raw);
-  const whole = value / STROOPS;
-  const frac = (value % STROOPS).toString().padStart(7, "0").replace(/0+$/, "");
-  return `${whole.toString()}.${frac || "0"}`;
-}
 
 function allocate(price: bigint, bpsList: number[]): bigint[] {
   let remainder = price;
@@ -213,28 +220,6 @@ function toDatetimeLocal(offsetHours: number): string {
   return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}T${pad(date.getHours())}:${pad(date.getMinutes())}`;
 }
 
-function formatUnix(unixSeconds: string | number): string {
-  const date = new Date(Number(unixSeconds) * 1000);
-  const utc = new Intl.DateTimeFormat("en-US", {
-    timeZone: "UTC",
-    year: "numeric",
-    month: "short",
-    day: "numeric",
-    hour: "2-digit",
-    minute: "2-digit",
-    hour12: false,
-  }).format(date);
-  const local = new Intl.DateTimeFormat("en-US", {
-    month: "short",
-    day: "numeric",
-    hour: "2-digit",
-    minute: "2-digit",
-    hour12: false,
-    timeZoneName: "short",
-  }).format(date);
-  return `${utc} UTC (${local})`;
-}
-
 async function logoutServer() {
   await fetch("/api/auth/logout", {
     method: "POST",
@@ -250,6 +235,8 @@ export function WorkspaceClient() {
   const attempt = useRef<AbortController | null>(null);
   const pendingAuth = useRef(Promise.resolve());
   const nextRowId = useRef(2);
+  const nextMilestoneId = useRef(3);
+  const nextCriterionId = useRef(3);
 
   const [auth, setAuth] = useState<AuthState>({ step: "connect" });
   const [links, setLinks] = useState<OwnerLink[]>([]);
@@ -259,7 +246,16 @@ export function WorkspaceClient() {
   const [notifications, setNotifications] =
     useState<NotificationsPayload | null>(null);
   const [loadingActivity, setLoadingActivity] = useState(false);
+  const [escrowState, setEscrowState] = useState<EscrowState>({
+    status: "idle",
+    heldInEscrow: "0",
+    agreements: [],
+    loading: false,
+  });
 
+  const [creationMode, setCreationMode] = useState<"direct" | "protected">(
+    "direct",
+  );
   const [merchantName, setMerchantName] = useState("");
   const [title, setTitle] = useState("");
   const [baseUsdc, setBaseUsdc] = useState("10.00");
@@ -270,6 +266,42 @@ export function WorkspaceClient() {
   const [recipients, setRecipients] = useState<RecipientDraft[]>([
     { id: "r1", address: "", label: "Creator", percent: "100" },
   ]);
+
+  const [clientAddress, setClientAddress] = useState("");
+  const [resolverAddress, setResolverAddress] = useState("");
+  const [milestones, setMilestones] = useState<MilestoneDraft[]>([
+    {
+      id: "m1",
+      title: "Milestone 1",
+      amountUsdc: "5.00",
+      revisionAllowance: "2",
+      criteria: [
+        {
+          id: "c1",
+          label: "Deliverable link",
+          requiredEvidence: "URL or file hash",
+        },
+      ],
+    },
+    {
+      id: "m2",
+      title: "Milestone 2",
+      amountUsdc: "5.00",
+      revisionAllowance: "2",
+      criteria: [
+        {
+          id: "c2",
+          label: "Deliverable link",
+          requiredEvidence: "URL or file hash",
+        },
+      ],
+    },
+  ]);
+  const [createdDraft, setCreatedDraft] = useState<{
+    id: string;
+    sharePath: string;
+    disclosure: string;
+  } | null>(null);
 
   const [preparedPublish, setPreparedPublish] =
     useState<PreparedPublish | null>(null);
@@ -299,9 +331,16 @@ export function WorkspaceClient() {
     setLinks([]);
     setActivity(null);
     setNotifications(null);
+    setEscrowState({
+      status: "idle",
+      heldInEscrow: "0",
+      agreements: [],
+      loading: false,
+    });
     setPreparedPublish(null);
     setPreparedCancel(null);
     setPublishedLink(null);
+    setCreatedDraft(null);
     pendingAuth.current = pendingAuth.current.then(logoutServer);
   }, []);
 
@@ -430,6 +469,60 @@ export function WorkspaceClient() {
     [endSession],
   );
 
+  const fetchEscrow = useCallback(
+    async (wallet: WalletHandle) => {
+      setEscrowState((prev) => ({ ...prev, loading: true }));
+      try {
+        const response = await fetch("/api/escrow", {
+          cache: "no-store",
+          redirect: "error",
+          headers: {
+            "X-Novo-Account": wallet.identity.account,
+            "X-Novo-Network": wallet.identity.network,
+          },
+        });
+        if (response.status === 401) {
+          endSession("Session expired. Sign in again.");
+          return;
+        }
+        if (response.status === 503) {
+          setEscrowState({
+            status: "disabled",
+            heldInEscrow: "0",
+            agreements: [],
+            loading: false,
+          });
+          return;
+        }
+        if (!response.ok) {
+          setEscrowState((prev) => ({
+            ...prev,
+            status: "error",
+            loading: false,
+          }));
+          return;
+        }
+        const data = (await response.json()) as {
+          heldInEscrow: string;
+          agreements: WorkspaceEscrowSummary[];
+        };
+        setEscrowState({
+          status: "ready",
+          heldInEscrow: data.heldInEscrow,
+          agreements: data.agreements,
+          loading: false,
+        });
+      } catch {
+        setEscrowState((prev) => ({
+          ...prev,
+          status: "error",
+          loading: false,
+        }));
+      }
+    },
+    [endSession],
+  );
+
   async function handleMarkRead(id: string) {
     if (auth.step !== "ready") return;
     const response = await fetch(
@@ -461,6 +554,7 @@ export function WorkspaceClient() {
     const { wallet, session } = auth;
     void fetchLinks(wallet);
     void fetchActivityAndNotices(wallet, activityFilter);
+    void fetchEscrow(wallet);
     let stopped = false;
     let running = false;
     async function check() {
@@ -482,7 +576,14 @@ export function WorkspaceClient() {
       clearInterval(timer);
       window.removeEventListener("focus", check);
     };
-  }, [auth, fetchLinks, fetchActivityAndNotices, activityFilter, endSession]);
+  }, [
+    auth,
+    fetchLinks,
+    fetchActivityAndNotices,
+    fetchEscrow,
+    activityFilter,
+    endSession,
+  ]);
 
   const preview = useMemo(() => {
     const errors: string[] = [];
@@ -581,6 +682,327 @@ export function WorkspaceClient() {
     expiresLocal,
     recipients,
   ]);
+
+  const protectedPreview = useMemo(() => {
+    const errors: string[] = [];
+    const creator = auth.step === "ready" ? auth.wallet.identity.account : "";
+    const client = clientAddress.trim();
+    const resolver = resolverAddress.trim();
+
+    if (!merchantName.trim() || !title.trim()) {
+      errors.push("Enter both merchant name and quote title.");
+    }
+    if (!STELLAR_ADDR_RE.test(client)) {
+      errors.push("Enter a valid client Stellar address (G…).");
+    }
+    if (!STELLAR_ADDR_RE.test(resolver)) {
+      errors.push("Enter a valid 2-of-3 resolver Stellar address (G…).");
+    }
+    if (
+      client &&
+      resolver &&
+      (client === resolver ||
+        (creator && (client === creator || resolver === creator)))
+    ) {
+      errors.push("Creator, client, and resolver addresses must be distinct.");
+    }
+    if (milestones.length < 2 || milestones.length > 16) {
+      errors.push("Protected agreements require 2 to 16 milestones.");
+    }
+
+    const seenRecipients = new Set<string>();
+    const splitRecipients: { address: string; bps: number }[] = [];
+    for (const row of recipients) {
+      const addr = row.address.trim();
+      if (!STELLAR_PUB_RE.test(addr)) {
+        errors.push("Each recipient must be a valid Stellar address (G…).");
+        break;
+      }
+      if (seenRecipients.has(addr)) {
+        errors.push("Duplicate recipient addresses are not allowed.");
+        break;
+      }
+      if (addr === client || addr === resolver) {
+        errors.push("Payout recipients cannot overlap client or resolver.");
+        break;
+      }
+      seenRecipients.add(addr);
+      const bps = parsePercentBps(row.percent);
+      if (!bps) {
+        errors.push("Each share must be between 0.01% and 100%.");
+        break;
+      }
+      splitRecipients.push({ address: addr, bps });
+    }
+    const bpsSum = splitRecipients.reduce((acc, r) => acc + r.bps, 0);
+    if (splitRecipients.length === recipients.length && bpsSum !== 10_000) {
+      errors.push(
+        `Shares must add up to 100% (currently ${(bpsSum / 100).toFixed(2)}%).`,
+      );
+    }
+
+    const parsedMilestones: {
+      id: string;
+      title: string;
+      amount: bigint;
+      revisionAllowance: number;
+      criteria: { id: string; label: string; requiredEvidence: string }[];
+      escrowFee: bigint;
+      teamNet: bigint;
+      credits: { address: string; amount: bigint }[];
+    }[] = [];
+    let principal = 0n;
+    let totalEscrowFee = 0n;
+
+    for (const ms of milestones) {
+      if (!ms.title.trim()) {
+        errors.push("Every milestone requires a title.");
+        break;
+      }
+      const amount = parseUsdcSafe(ms.amountUsdc);
+      if (!amount) {
+        errors.push("Each milestone needs a positive USDC amount.");
+        break;
+      }
+      const revs = Number(ms.revisionAllowance);
+      if (!Number.isInteger(revs) || revs < 0 || revs > 20) {
+        errors.push("Revision allowance must be an integer between 0 and 20.");
+        break;
+      }
+      if (ms.criteria.length < 1 || ms.criteria.length > 16) {
+        errors.push("Each milestone needs 1 to 16 acceptance criteria.");
+        break;
+      }
+      const criteria: {
+        id: string;
+        label: string;
+        requiredEvidence: string;
+      }[] = [];
+      let invalidCrit = false;
+      for (let i = 0; i < ms.criteria.length; i += 1) {
+        const c = ms.criteria[i];
+        if (!c || !c.label.trim() || !c.requiredEvidence.trim()) {
+          errors.push(
+            "Fill in label and required evidence for every criterion.",
+          );
+          invalidCrit = true;
+          break;
+        }
+        criteria.push({
+          id: `c${i + 1}`,
+          label: c.label.trim(),
+          requiredEvidence: c.requiredEvidence.trim(),
+        });
+      }
+      if (invalidCrit) break;
+
+      const breakdown =
+        splitRecipients.length === recipients.length && bpsSum === 10_000
+          ? previewReleaseBreakdown(amount, ESCROW_FEE_BPS, splitRecipients)
+          : null;
+      if (
+        splitRecipients.length === recipients.length &&
+        bpsSum === 10_000 &&
+        !breakdown
+      ) {
+        errors.push(
+          `Milestone "${ms.title.trim()}" is too small after the 0.3% fee for the selected split.`,
+        );
+        break;
+      }
+      principal += amount;
+      const escrowFee = breakdown?.escrowFee ?? 0n;
+      totalEscrowFee += escrowFee;
+      parsedMilestones.push({
+        id: ms.id,
+        title: ms.title.trim(),
+        amount,
+        revisionAllowance: revs,
+        criteria,
+        escrowFee,
+        teamNet: breakdown?.teamNet ?? 0n,
+        credits: breakdown?.credits ?? [],
+      });
+    }
+
+    return {
+      errors,
+      principal,
+      totalEscrowFee,
+      splitRecipients,
+      parsedMilestones,
+    };
+  }, [
+    auth,
+    clientAddress,
+    resolverAddress,
+    merchantName,
+    title,
+    milestones,
+    recipients,
+  ]);
+
+  function addMilestone() {
+    if (milestones.length >= 16) return;
+    const msId = `m${nextMilestoneId.current++}`;
+    const cId = `c${nextCriterionId.current++}`;
+    setCreatedDraft(null);
+    setMilestones((prev) => [
+      ...prev,
+      {
+        id: msId,
+        title: `Milestone ${prev.length + 1}`,
+        amountUsdc: "5.00",
+        revisionAllowance: "2",
+        criteria: [
+          {
+            id: cId,
+            label: "Deliverable link",
+            requiredEvidence: "URL or file hash",
+          },
+        ],
+      },
+    ]);
+  }
+
+  function updateMilestone(
+    id: string,
+    patch: Partial<Omit<MilestoneDraft, "criteria">>,
+  ) {
+    setCreatedDraft(null);
+    setMilestones((prev) =>
+      prev.map((m) => (m.id === id ? { ...m, ...patch } : m)),
+    );
+  }
+
+  function removeMilestone(id: string) {
+    if (milestones.length <= 2) return;
+    setCreatedDraft(null);
+    setMilestones((prev) => prev.filter((m) => m.id !== id));
+  }
+
+  function addCriterion(milestoneId: string) {
+    const cId = `c${nextCriterionId.current++}`;
+    setCreatedDraft(null);
+    setMilestones((prev) =>
+      prev.map((m) =>
+        m.id === milestoneId && m.criteria.length < 16
+          ? {
+              ...m,
+              criteria: [
+                ...m.criteria,
+                { id: cId, label: "", requiredEvidence: "" },
+              ],
+            }
+          : m,
+      ),
+    );
+  }
+
+  function updateCriterion(
+    milestoneId: string,
+    criterionId: string,
+    patch: Partial<CriterionDraft>,
+  ) {
+    setCreatedDraft(null);
+    setMilestones((prev) =>
+      prev.map((m) =>
+        m.id === milestoneId
+          ? {
+              ...m,
+              criteria: m.criteria.map((c) =>
+                c.id === criterionId ? { ...c, ...patch } : c,
+              ),
+            }
+          : m,
+      ),
+    );
+  }
+
+  function removeCriterion(milestoneId: string, criterionId: string) {
+    setCreatedDraft(null);
+    setMilestones((prev) =>
+      prev.map((m) =>
+        m.id === milestoneId && m.criteria.length > 1
+          ? { ...m, criteria: m.criteria.filter((c) => c.id !== criterionId) }
+          : m,
+      ),
+    );
+  }
+
+  async function handleCreateProtectedDraft() {
+    if (auth.step !== "ready") return;
+    if (escrowState.status === "disabled") {
+      setNotice("Protected checkout is disabled for this deployment.");
+      return;
+    }
+    if (
+      protectedPreview.errors.length > 0 ||
+      protectedPreview.parsedMilestones.length < 2
+    ) {
+      setNotice(
+        protectedPreview.errors[0] ?? "Review invalid protected terms.",
+      );
+      return;
+    }
+    setBusyAction("create-protected");
+    setNotice("");
+    setCreatedDraft(null);
+    try {
+      const recipientLabels: Record<string, string> = {};
+      for (const row of recipients) {
+        const label = row.label.trim();
+        if (label) recipientLabels[row.address.trim()] = label;
+      }
+      const response = await fetch("/api/escrow", {
+        method: "POST",
+        cache: "no-store",
+        redirect: "error",
+        headers: {
+          "Content-Type": "application/json",
+          "X-Novo-Account": auth.wallet.identity.account,
+          "X-Novo-Network": auth.wallet.identity.network,
+        },
+        body: JSON.stringify({
+          clientAddress: clientAddress.trim(),
+          resolverAddress: resolverAddress.trim(),
+          merchantName: merchantName.trim(),
+          title: title.trim(),
+          principal: protectedPreview.principal.toString(),
+          recipientLabels,
+          milestones: protectedPreview.parsedMilestones.map((ms) => ({
+            title: ms.title,
+            amount: ms.amount.toString(),
+            revisionAllowance: ms.revisionAllowance,
+            criteria: ms.criteria,
+            recipients: protectedPreview.splitRecipients,
+          })),
+        }),
+      });
+      if (response.status === 401) {
+        endSession("Session expired. Sign in again.");
+        return;
+      }
+      const body = (await response.json().catch(() => ({}))) as {
+        id?: string;
+        lockRiskDisclosure?: string;
+        error?: string;
+      };
+      if (!response.ok || !body.id) {
+        setNotice(body.error ?? "Could not create protected draft.");
+        return;
+      }
+      setCreatedDraft({
+        id: body.id,
+        sharePath: `/escrow/${body.id}`,
+        disclosure: body.lockRiskDisclosure ?? "",
+      });
+      setAnnouncement("Protected agreement draft created.");
+      await fetchEscrow(auth.wallet);
+    } finally {
+      setBusyAction("");
+    }
+  }
 
   function addRecipient() {
     if (recipients.length >= 16) return;
@@ -983,8 +1405,14 @@ export function WorkspaceClient() {
                 </div>
                 <div className="ws-metric">
                   <span className="nv-label">Held in escrow</span>
-                  <strong className="nv-money">0.00</strong>
-                  <span className="ws-fine">USDC protected</span>
+                  <strong className="nv-money">
+                    {formatStroops(escrowState.heldInEscrow)}
+                  </strong>
+                  <span className="ws-fine">
+                    {escrowState.status === "disabled"
+                      ? "Protected checkout disabled"
+                      : "USDC held in escrow"}
+                  </span>
                 </div>
                 <div className="ws-metric">
                   <span className="nv-label">Novo fees</span>
@@ -1172,10 +1600,45 @@ export function WorkspaceClient() {
             <div className="ws-grid">
               <section className="ws-panel" data-surface="white">
                 <div className="ws-row">
-                  <h2 className="nv-title">New direct link</h2>
+                  <h2 className="nv-title">
+                    {creationMode === "direct"
+                      ? "New direct link"
+                      : "New protected agreement"}
+                  </h2>
                   <span className="nv-status" data-state="neutral">
-                    1–16 destinations
+                    {creationMode === "direct"
+                      ? "1–16 destinations"
+                      : "2–16 milestones"}
                   </span>
+                </div>
+
+                <div
+                  className="ws-mode-switch"
+                  role="group"
+                  aria-label="Payment mode"
+                >
+                  <button
+                    className="nv-button ws-filter-btn"
+                    data-kind={
+                      creationMode === "direct" ? undefined : "outline"
+                    }
+                    type="button"
+                    aria-pressed={creationMode === "direct"}
+                    onClick={() => setCreationMode("direct")}
+                  >
+                    Direct payment
+                  </button>
+                  <button
+                    className="nv-button ws-filter-btn"
+                    data-kind={
+                      creationMode === "protected" ? undefined : "outline"
+                    }
+                    type="button"
+                    aria-pressed={creationMode === "protected"}
+                    onClick={() => setCreationMode("protected")}
+                  >
+                    Protected payment
+                  </button>
                 </div>
 
                 {notice && (
@@ -1184,7 +1647,7 @@ export function WorkspaceClient() {
                   </div>
                 )}
 
-                {publishedLink && (
+                {creationMode === "direct" && publishedLink && (
                   <div className="ws-notice">
                     <span className="nv-status" data-state="success">
                       Published #{publishedLink.linkId}
@@ -1214,6 +1677,39 @@ export function WorkspaceClient() {
                         }}
                       >
                         Copy link
+                      </button>
+                    </div>
+                  </div>
+                )}
+
+                {creationMode === "protected" && createdDraft && (
+                  <div className="ws-notice">
+                    <span className="nv-status" data-state="success">
+                      Draft created
+                    </span>
+                    <code className="ws-code">
+                      {typeof window !== "undefined"
+                        ? `${window.location.origin}${createdDraft.sharePath}`
+                        : createdDraft.sharePath}
+                    </code>
+                    {createdDraft.disclosure && (
+                      <p className="ws-fine">{createdDraft.disclosure}</p>
+                    )}
+                    <div className="ws-actions">
+                      <Link className="nv-button" href={createdDraft.sharePath}>
+                        Open agreement
+                      </Link>
+                      <button
+                        className="nv-button"
+                        data-kind="outline"
+                        type="button"
+                        onClick={() => {
+                          const url = `${window.location.origin}${createdDraft.sharePath}`;
+                          void navigator.clipboard?.writeText(url);
+                          setAnnouncement("Private agreement link copied.");
+                        }}
+                      >
+                        Copy private link
                       </button>
                     </div>
                   </div>
@@ -1250,79 +1746,292 @@ export function WorkspaceClient() {
                   </div>
                 </div>
 
-                <div className="ws-fields-2">
-                  <div className="ws-field-group">
-                    <label htmlFor="ws-base">Base price (USDC)</label>
-                    <input
-                      id="ws-base"
-                      className="nv-field"
-                      inputMode="decimal"
-                      value={baseUsdc}
-                      onChange={(e) => {
-                        setBaseUsdc(e.target.value);
-                        setPreparedPublish(null);
-                      }}
-                    />
-                  </div>
-                  <div className="ws-field-group">
-                    <label htmlFor="ws-expires">Expires (local time)</label>
-                    <input
-                      id="ws-expires"
-                      className="nv-field"
-                      type="datetime-local"
-                      value={expiresLocal}
-                      onChange={(e) => {
-                        setExpiresLocal(e.target.value);
-                        setPreparedPublish(null);
-                      }}
-                    />
-                  </div>
-                </div>
+                {creationMode === "direct" ? (
+                  <>
+                    <div className="ws-fields-2">
+                      <div className="ws-field-group">
+                        <label htmlFor="ws-base">Base price (USDC)</label>
+                        <input
+                          id="ws-base"
+                          className="nv-field"
+                          inputMode="decimal"
+                          value={baseUsdc}
+                          onChange={(e) => {
+                            setBaseUsdc(e.target.value);
+                            setPreparedPublish(null);
+                          }}
+                        />
+                      </div>
+                      <div className="ws-field-group">
+                        <label htmlFor="ws-expires">Expires (local time)</label>
+                        <input
+                          id="ws-expires"
+                          className="nv-field"
+                          type="datetime-local"
+                          value={expiresLocal}
+                          onChange={(e) => {
+                            setExpiresLocal(e.target.value);
+                            setPreparedPublish(null);
+                          }}
+                        />
+                      </div>
+                    </div>
 
-                <label className="nv-switch">
-                  <input
-                    type="checkbox"
-                    role="switch"
-                    checked={earlyEnabled}
-                    onChange={(e) => {
-                      setEarlyEnabled(e.target.checked);
-                      setPreparedPublish(null);
-                    }}
-                  />
-                  Include early-bird discount price
-                </label>
-
-                {earlyEnabled && (
-                  <div className="ws-fields-2">
-                    <div className="ws-field-group">
-                      <label htmlFor="ws-early">Early price (USDC)</label>
+                    <label className="nv-switch">
                       <input
-                        id="ws-early"
-                        className="nv-field"
-                        inputMode="decimal"
-                        value={earlyUsdc}
+                        type="checkbox"
+                        role="switch"
+                        checked={earlyEnabled}
                         onChange={(e) => {
-                          setEarlyUsdc(e.target.value);
+                          setEarlyEnabled(e.target.checked);
                           setPreparedPublish(null);
                         }}
                       />
+                      Include early-bird discount price
+                    </label>
+
+                    {earlyEnabled && (
+                      <div className="ws-fields-2">
+                        <div className="ws-field-group">
+                          <label htmlFor="ws-early">Early price (USDC)</label>
+                          <input
+                            id="ws-early"
+                            className="nv-field"
+                            inputMode="decimal"
+                            value={earlyUsdc}
+                            onChange={(e) => {
+                              setEarlyUsdc(e.target.value);
+                              setPreparedPublish(null);
+                            }}
+                          />
+                        </div>
+                        <div className="ws-field-group">
+                          <label htmlFor="ws-cutoff">
+                            Early cutoff (local time)
+                          </label>
+                          <input
+                            id="ws-cutoff"
+                            className="nv-field"
+                            type="datetime-local"
+                            value={cutoffLocal}
+                            onChange={(e) => {
+                              setCutoffLocal(e.target.value);
+                              setPreparedPublish(null);
+                            }}
+                          />
+                        </div>
+                      </div>
+                    )}
+                  </>
+                ) : (
+                  <>
+                    {escrowState.status === "disabled" && (
+                      <div className="ws-notice">
+                        <span className="nv-status" data-state="pending">
+                          Disabled on this deployment
+                        </span>
+                        <p className="ws-fine">
+                          Protected checkout requires{" "}
+                          <code className="ws-code">
+                            NOVO_PROTECTED_CHECKOUT_ENABLED=true
+                          </code>
+                          . You can still preview agreement terms here.
+                        </p>
+                      </div>
+                    )}
+
+                    {(earlyEnabled || expiresLocal) && (
+                      <div className="ws-notice">
+                        <p className="ws-fine">
+                          Direct-only pricing fields (early-bird discount and
+                          checkout expiry) are kept in Direct mode and do not
+                          apply to milestone escrow.
+                        </p>
+                      </div>
+                    )}
+
+                    <div className="ws-fields-2">
+                      <div className="ws-field-group">
+                        <label htmlFor="ws-client-addr">
+                          Client Stellar address
+                        </label>
+                        <input
+                          id="ws-client-addr"
+                          className="nv-field ws-code"
+                          placeholder="G…"
+                          value={clientAddress}
+                          onChange={(e) => {
+                            setClientAddress(e.target.value);
+                            setCreatedDraft(null);
+                          }}
+                        />
+                      </div>
+                      <div className="ws-field-group">
+                        <label htmlFor="ws-resolver-addr">
+                          Resolver 2-of-3 multisig address
+                        </label>
+                        <input
+                          id="ws-resolver-addr"
+                          className="nv-field ws-code"
+                          placeholder="G…"
+                          value={resolverAddress}
+                          onChange={(e) => {
+                            setResolverAddress(e.target.value);
+                            setCreatedDraft(null);
+                          }}
+                        />
+                      </div>
                     </div>
-                    <div className="ws-field-group">
-                      <label htmlFor="ws-cutoff">
-                        Early cutoff (local time)
-                      </label>
-                      <input
-                        id="ws-cutoff"
-                        className="nv-field"
-                        type="datetime-local"
-                        value={cutoffLocal}
-                        onChange={(e) => {
-                          setCutoffLocal(e.target.value);
-                          setPreparedPublish(null);
-                        }}
-                      />
+
+                    <hr className="ws-rule" />
+
+                    <div className="ws-row">
+                      <span className="nv-label">Milestones (2–16)</span>
+                      <button
+                        className="nv-button"
+                        data-kind="outline"
+                        type="button"
+                        disabled={milestones.length >= 16}
+                        onClick={addMilestone}
+                      >
+                        + Add milestone ({milestones.length}/16)
+                      </button>
                     </div>
-                  </div>
+
+                    <div className="ws-stack">
+                      {milestones.map((ms, msIdx) => (
+                        <div className="ws-milestone-card" key={ms.id}>
+                          <div className="ws-row">
+                            <span className="nv-label">
+                              Milestone {msIdx + 1}
+                            </span>
+                            {milestones.length > 2 && (
+                              <button
+                                className="nv-button"
+                                data-kind="outline"
+                                type="button"
+                                onClick={() => removeMilestone(ms.id)}
+                              >
+                                Remove milestone
+                              </button>
+                            )}
+                          </div>
+                          <div className="ws-field-group">
+                            <label htmlFor={`ms-title-${ms.id}`}>Title</label>
+                            <input
+                              id={`ms-title-${ms.id}`}
+                              className="nv-field"
+                              maxLength={80}
+                              value={ms.title}
+                              onChange={(e) =>
+                                updateMilestone(ms.id, {
+                                  title: e.target.value,
+                                })
+                              }
+                            />
+                          </div>
+                          <div className="ws-fields-2">
+                            <div className="ws-field-group">
+                              <label htmlFor={`ms-amt-${ms.id}`}>
+                                Amount (USDC)
+                              </label>
+                              <input
+                                id={`ms-amt-${ms.id}`}
+                                className="nv-field"
+                                inputMode="decimal"
+                                value={ms.amountUsdc}
+                                onChange={(e) =>
+                                  updateMilestone(ms.id, {
+                                    amountUsdc: e.target.value,
+                                  })
+                                }
+                              />
+                            </div>
+                            <div className="ws-field-group">
+                              <label htmlFor={`ms-rev-${ms.id}`}>
+                                Revision rounds (0–20)
+                              </label>
+                              <input
+                                id={`ms-rev-${ms.id}`}
+                                className="nv-field"
+                                inputMode="numeric"
+                                value={ms.revisionAllowance}
+                                onChange={(e) =>
+                                  updateMilestone(ms.id, {
+                                    revisionAllowance: e.target.value,
+                                  })
+                                }
+                              />
+                            </div>
+                          </div>
+                          <div className="ws-row">
+                            <span className="ws-fine">
+                              Acceptance criteria ({ms.criteria.length}/16)
+                            </span>
+                            <button
+                              className="nv-button"
+                              data-kind="outline"
+                              type="button"
+                              disabled={ms.criteria.length >= 16}
+                              onClick={() => addCriterion(ms.id)}
+                            >
+                              + Add criterion
+                            </button>
+                          </div>
+                          {ms.criteria.map((c, cIdx) => (
+                            <div className="ws-criterion-row" key={c.id}>
+                              <div className="ws-fields-2">
+                                <div className="ws-field-group">
+                                  <label htmlFor={`crit-lbl-${c.id}`}>
+                                    Criterion {cIdx + 1} label
+                                  </label>
+                                  <input
+                                    id={`crit-lbl-${c.id}`}
+                                    className="nv-field"
+                                    maxLength={80}
+                                    value={c.label}
+                                    onChange={(e) =>
+                                      updateCriterion(ms.id, c.id, {
+                                        label: e.target.value,
+                                      })
+                                    }
+                                  />
+                                </div>
+                                <div className="ws-field-group">
+                                  <label htmlFor={`crit-ev-${c.id}`}>
+                                    Required evidence
+                                  </label>
+                                  <input
+                                    id={`crit-ev-${c.id}`}
+                                    className="nv-field"
+                                    maxLength={160}
+                                    value={c.requiredEvidence}
+                                    onChange={(e) =>
+                                      updateCriterion(ms.id, c.id, {
+                                        requiredEvidence: e.target.value,
+                                      })
+                                    }
+                                  />
+                                </div>
+                              </div>
+                              {ms.criteria.length > 1 && (
+                                <div className="ws-actions">
+                                  <button
+                                    className="nv-button"
+                                    data-kind="outline"
+                                    type="button"
+                                    onClick={() => removeCriterion(ms.id, c.id)}
+                                  >
+                                    Remove criterion
+                                  </button>
+                                </div>
+                              )}
+                            </div>
+                          ))}
+                        </div>
+                      ))}
+                    </div>
+                  </>
                 )}
 
                 <hr className="ws-rule" />
@@ -1424,299 +2133,458 @@ export function WorkspaceClient() {
 
                 <hr className="ws-rule" />
 
-                {preview.errors.length > 0 && (
-                  <div className="ws-stack">
-                    {preview.errors.map((err) => (
-                      <p className="ws-error" key={err}>
-                        {err}
-                      </p>
-                    ))}
-                  </div>
-                )}
-
-                {preview.errors.length === 0 && preview.base && (
-                  <div className="ws-notice">
-                    <span className="nv-label">Split preview</span>
-                    {recipients.length === 2 && (
-                      <div className="nv-split" aria-hidden="true">
-                        <div
-                          style={{
-                            width: `${(preview.bpsList[0] ?? 0) / 100}%`,
-                          }}
-                        >
-                          {((preview.bpsList[0] ?? 0) / 100)
-                            .toFixed(2)
-                            .replace(/\.00$/, "")}
-                          %
-                        </div>
-                        <div
-                          style={{
-                            width: `${(preview.bpsList[1] ?? 0) / 100}%`,
-                          }}
-                        >
-                          {((preview.bpsList[1] ?? 0) / 100)
-                            .toFixed(2)
-                            .replace(/\.00$/, "")}
-                          %
-                        </div>
+                {creationMode === "direct" ? (
+                  <>
+                    {preview.errors.length > 0 && (
+                      <div className="ws-stack">
+                        {preview.errors.map((err) => (
+                          <p className="ws-error" key={err}>
+                            {err}
+                          </p>
+                        ))}
                       </div>
                     )}
-                    <ul className="ws-preview-list">
-                      {recipients.map((row, idx) => (
-                        <li key={row.id}>
-                          <div className="ws-row">
-                            <strong>
-                              {row.label.trim() || `Destination ${idx + 1}`}
-                            </strong>
-                            <span>
-                              {earlyEnabled &&
-                              preview.earlyCredits[idx] !== undefined
-                                ? `${formatStroops(preview.earlyCredits[idx])} early / `
-                                : ""}
-                              {preview.baseCredits[idx] !== undefined
-                                ? `${formatStroops(preview.baseCredits[idx])} USDC base`
-                                : ""}
-                            </span>
+
+                    {preview.errors.length === 0 && preview.base && (
+                      <div className="ws-notice">
+                        <span className="nv-label">Split preview</span>
+                        {recipients.length === 2 && (
+                          <div className="nv-split" aria-hidden="true">
+                            <div
+                              style={{
+                                width: `${(preview.bpsList[0] ?? 0) / 100}%`,
+                              }}
+                            >
+                              {formatBps(preview.bpsList[0] ?? 0)}
+                            </div>
+                            <div
+                              style={{
+                                width: `${(preview.bpsList[1] ?? 0) / 100}%`,
+                              }}
+                            >
+                              {formatBps(preview.bpsList[1] ?? 0)}
+                            </div>
                           </div>
-                          <code className="ws-code nv-muted">
-                            {row.address.trim()}
-                          </code>
-                        </li>
-                      ))}
-                    </ul>
-                    {preview.cutoffSec && earlyEnabled && (
-                      <p className="ws-fine">
-                        Early cutoff: {formatUnix(preview.cutoffSec)}
-                      </p>
-                    )}
-                    {preview.expiresSec && (
-                      <p className="ws-fine">
-                        Expires: {formatUnix(preview.expiresSec)}
-                      </p>
-                    )}
-                    <p className="ws-fine">
-                      Public checkout shows full destination addresses and exact
-                      amounts, never private labels.
-                    </p>
-                  </div>
-                )}
-
-                <div className="ws-actions">
-                  <button
-                    className="nv-button"
-                    type="button"
-                    disabled={!!busyAction || preview.errors.length > 0}
-                    onClick={handleSimulatePublish}
-                  >
-                    {busyAction === "prepare-publish"
-                      ? "Simulating…"
-                      : "Simulate publication"}
-                  </button>
-                </div>
-
-                {preparedPublish && (
-                  <div className="ws-notice">
-                    <span className="nv-label">
-                      Ready to publish on Testnet
-                    </span>
-                    <div className="ws-row">
-                      <span>Predicted link ID</span>
-                      <strong>#{preparedPublish.predictedLinkId}</strong>
-                    </div>
-                    <div className="ws-row">
-                      <span>Novo fee</span>
-                      <strong>0.00 USDC</strong>
-                    </div>
-                    <div className="ws-row">
-                      <span>Estimated network fee</span>
-                      <strong>
-                        {formatXlm(preparedPublish.networkFeeStroops)} XLM
-                      </strong>
-                    </div>
-                    <div className="ws-actions">
-                      <button
-                        className="nv-button"
-                        type="button"
-                        disabled={!!busyAction}
-                        onClick={handleSignPublish}
-                      >
-                        {busyAction === "submit-publish"
-                          ? "Submitting…"
-                          : "Sign & publish link"}
-                      </button>
-                      <button
-                        className="nv-button"
-                        data-kind="outline"
-                        type="button"
-                        disabled={!!busyAction}
-                        onClick={() => setPreparedPublish(null)}
-                      >
-                        Discard simulation
-                      </button>
-                    </div>
-                  </div>
-                )}
-              </section>
-
-              <section className="ws-panel" data-surface="white">
-                <div className="ws-row">
-                  <h2 className="nv-title">Your published links</h2>
-                  <button
-                    className="nv-button"
-                    data-kind="outline"
-                    type="button"
-                    disabled={loadingLinks}
-                    onClick={() => void fetchLinks(auth.wallet)}
-                  >
-                    {loadingLinks ? "Refreshing…" : "Refresh"}
-                  </button>
-                </div>
-
-                {links.length === 0 && !loadingLinks && (
-                  <p className="nv-muted">
-                    No direct links published from this workspace yet.
-                  </p>
-                )}
-
-                <div>
-                  {links.map((item) => (
-                    <article className="ws-link-card" key={item.linkId}>
-                      <div className="ws-row">
-                        <div className="ws-stack">
-                          <strong>
-                            #{item.linkId} · {item.title}
-                          </strong>
-                          <span className="ws-fine">{item.merchantName}</span>
-                        </div>
-                        <span
-                          className="nv-status"
-                          data-state={
-                            item.onChainError
-                              ? "error"
-                              : item.state === "paid"
-                                ? "success"
-                                : item.state === "cancelled" ||
-                                    item.window === "expired"
-                                  ? "error"
-                                  : "neutral"
-                          }
-                        >
-                          {item.onChainError
-                            ? "Unavailable"
-                            : item.state === "open" && item.window === "expired"
-                              ? "Expired"
-                              : (item.state ?? "Unknown")}
-                        </span>
-                      </div>
-
-                      {item.state === "paid" && item.paidPrice ? (
-                        <div className="ws-row">
-                          <span className="ws-fine">Paid</span>
-                          <strong>{formatStroops(item.paidPrice)} USDC</strong>
-                        </div>
-                      ) : item.state === "open" && item.currentPrice ? (
-                        <div className="ws-row">
-                          <span className="ws-fine">Current price</span>
-                          <strong>
-                            {formatStroops(item.currentPrice)} USDC
-                          </strong>
-                        </div>
-                      ) : (
-                        item.base && (
-                          <div className="ws-row">
-                            <span className="ws-fine">Base price</span>
-                            <strong>{formatStroops(item.base)} USDC</strong>
-                          </div>
-                        )
-                      )}
-
-                      {item.recipients && (
+                        )}
                         <ul className="ws-preview-list">
-                          {item.recipients.map((r) => (
-                            <li key={r.address}>
+                          {recipients.map((row, idx) => (
+                            <li key={row.id}>
                               <div className="ws-row">
+                                <strong>
+                                  {row.label.trim() || `Destination ${idx + 1}`}
+                                </strong>
                                 <span>
-                                  {item.recipientLabels[r.address] ||
-                                    "Unlabeled"}
-                                </span>
-                                <span>
-                                  {(r.bps / 100)
-                                    .toFixed(2)
-                                    .replace(/\.00$/, "")}
-                                  %
+                                  {earlyEnabled &&
+                                  preview.earlyCredits[idx] !== undefined
+                                    ? `${formatStroops(preview.earlyCredits[idx])} early / `
+                                    : ""}
+                                  {preview.baseCredits[idx] !== undefined
+                                    ? `${formatStroops(preview.baseCredits[idx])} USDC base`
+                                    : ""}
                                 </span>
                               </div>
                               <code className="ws-code nv-muted">
-                                {r.address}
+                                {row.address.trim()}
                               </code>
                             </li>
                           ))}
                         </ul>
-                      )}
-
-                      <div className="ws-actions">
-                        <a
-                          className="nv-button"
-                          data-kind="outline"
-                          href={item.sharePath}
-                        >
-                          Open checkout
-                        </a>
-                        {!item.onChainError &&
-                          item.state === "open" &&
-                          item.window !== "expired" && (
-                            <button
-                              className="nv-button"
-                              data-kind="outline"
-                              type="button"
-                              disabled={!!busyAction}
-                              onClick={() => handlePrepareCancel(item.linkId)}
-                            >
-                              {busyAction === `prepare-cancel-${item.linkId}`
-                                ? "Simulating…"
-                                : "Cancel link"}
-                            </button>
-                          )}
+                        {preview.cutoffSec && earlyEnabled && (
+                          <p className="ws-fine">
+                            Early cutoff: {formatUnix(preview.cutoffSec)}
+                          </p>
+                        )}
+                        {preview.expiresSec && (
+                          <p className="ws-fine">
+                            Expires: {formatUnix(preview.expiresSec)}
+                          </p>
+                        )}
+                        <p className="ws-fine">
+                          Public checkout shows full destination addresses and
+                          exact amounts, never private labels.
+                        </p>
                       </div>
+                    )}
 
-                      {preparedCancel?.linkId === item.linkId && (
-                        <div className="ws-notice">
-                          <span className="nv-label">
-                            Confirm cancellation of #{item.linkId}
-                          </span>
-                          <div className="ws-row">
-                            <span>Estimated network fee</span>
+                    <div className="ws-actions">
+                      <button
+                        className="nv-button"
+                        type="button"
+                        disabled={!!busyAction || preview.errors.length > 0}
+                        onClick={handleSimulatePublish}
+                      >
+                        {busyAction === "prepare-publish"
+                          ? "Simulating…"
+                          : "Simulate publication"}
+                      </button>
+                    </div>
+
+                    {preparedPublish && (
+                      <div className="ws-notice">
+                        <span className="nv-label">
+                          Ready to publish on Testnet
+                        </span>
+                        <div className="ws-row">
+                          <span>Predicted link ID</span>
+                          <strong>#{preparedPublish.predictedLinkId}</strong>
+                        </div>
+                        <div className="ws-row">
+                          <span>Novo fee</span>
+                          <strong>0.00 USDC</strong>
+                        </div>
+                        <div className="ws-row">
+                          <span>Estimated network fee</span>
+                          <strong>
+                            {formatXlm(preparedPublish.networkFeeStroops)} XLM
+                          </strong>
+                        </div>
+                        <div className="ws-actions">
+                          <button
+                            className="nv-button"
+                            type="button"
+                            disabled={!!busyAction}
+                            onClick={handleSignPublish}
+                          >
+                            {busyAction === "submit-publish"
+                              ? "Submitting…"
+                              : "Sign & publish link"}
+                          </button>
+                          <button
+                            className="nv-button"
+                            data-kind="outline"
+                            type="button"
+                            disabled={!!busyAction}
+                            onClick={() => setPreparedPublish(null)}
+                          >
+                            Discard simulation
+                          </button>
+                        </div>
+                      </div>
+                    )}
+                  </>
+                ) : (
+                  <>
+                    {protectedPreview.errors.length > 0 && (
+                      <div className="ws-stack">
+                        {protectedPreview.errors.map((err) => (
+                          <p className="ws-error" key={err}>
+                            {err}
+                          </p>
+                        ))}
+                      </div>
+                    )}
+
+                    {protectedPreview.errors.length === 0 && (
+                      <div className="ws-notice">
+                        <span className="nv-label">
+                          Protected agreement preview
+                        </span>
+                        <div className="ws-row">
+                          <span>Total principal</span>
+                          <strong>
+                            {formatStroops(protectedPreview.principal)} USDC
+                          </strong>
+                        </div>
+                        <div className="ws-row">
+                          <span>Estimated escrow fee (0.3%)</span>
+                          <strong>
+                            {formatStroops(protectedPreview.totalEscrowFee)}{" "}
+                            USDC
+                          </strong>
+                        </div>
+                        <div className="ws-row">
+                          <span>Novo fee</span>
+                          <strong>0.00 USDC</strong>
+                        </div>
+                        <ul className="ws-preview-list">
+                          {protectedPreview.parsedMilestones.map((ms) => (
+                            <li key={ms.id}>
+                              <div className="ws-row">
+                                <strong>{ms.title}</strong>
+                                <span>
+                                  {formatStroops(ms.amount)} gross ·{" "}
+                                  {formatStroops(ms.teamNet)} net
+                                </span>
+                              </div>
+                            </li>
+                          ))}
+                        </ul>
+                        <p className="ws-fine">
+                          2-of-3 multisig resolver disclosure: Trustless Work V2
+                          freezes roles and routes after funding; if 2 or more
+                          resolver signers are unavailable, disputed funds
+                          cannot be unilaterally withdrawn. Private team labels
+                          are hidden from clients.
+                        </p>
+                      </div>
+                    )}
+
+                    <div className="ws-actions">
+                      <button
+                        className="nv-button"
+                        type="button"
+                        disabled={
+                          !!busyAction ||
+                          escrowState.status === "disabled" ||
+                          protectedPreview.errors.length > 0
+                        }
+                        onClick={() => void handleCreateProtectedDraft()}
+                      >
+                        {busyAction === "create-protected"
+                          ? "Creating draft…"
+                          : "Create protected draft"}
+                      </button>
+                    </div>
+                  </>
+                )}
+              </section>
+
+              <div className="ws-stack-col">
+                <section className="ws-panel" data-surface="white">
+                  <div className="ws-row">
+                    <h2 className="nv-title">Your published links</h2>
+                    <button
+                      className="nv-button"
+                      data-kind="outline"
+                      type="button"
+                      disabled={loadingLinks}
+                      onClick={() => void fetchLinks(auth.wallet)}
+                    >
+                      {loadingLinks ? "Refreshing…" : "Refresh"}
+                    </button>
+                  </div>
+
+                  {links.length === 0 && !loadingLinks && (
+                    <p className="nv-muted">
+                      No direct links published from this workspace yet.
+                    </p>
+                  )}
+
+                  <div>
+                    {links.map((item) => (
+                      <article className="ws-link-card" key={item.linkId}>
+                        <div className="ws-row">
+                          <div className="ws-stack">
                             <strong>
-                              {formatXlm(preparedCancel.networkFeeStroops)} XLM
+                              #{item.linkId} · {item.title}
+                            </strong>
+                            <span className="ws-fine">{item.merchantName}</span>
+                          </div>
+                          <span
+                            className="nv-status"
+                            data-state={
+                              item.onChainError
+                                ? "error"
+                                : item.state === "paid"
+                                  ? "success"
+                                  : item.state === "cancelled" ||
+                                      item.window === "expired"
+                                    ? "error"
+                                    : "neutral"
+                            }
+                          >
+                            {item.onChainError
+                              ? "Unavailable"
+                              : item.state === "open" &&
+                                  item.window === "expired"
+                                ? "Expired"
+                                : (item.state ?? "Unknown")}
+                          </span>
+                        </div>
+
+                        {item.state === "paid" && item.paidPrice ? (
+                          <div className="ws-row">
+                            <span className="ws-fine">Paid</span>
+                            <strong>
+                              {formatStroops(item.paidPrice)} USDC
                             </strong>
                           </div>
-                          <div className="ws-actions">
-                            <button
-                              className="nv-button"
-                              type="button"
-                              disabled={!!busyAction}
-                              onClick={handleSignCancel}
-                            >
-                              {busyAction === `submit-cancel-${item.linkId}`
-                                ? "Submitting…"
-                                : "Sign & cancel link"}
-                            </button>
-                            <button
-                              className="nv-button"
-                              data-kind="outline"
-                              type="button"
-                              disabled={!!busyAction}
-                              onClick={() => setPreparedCancel(null)}
-                            >
-                              Keep open
-                            </button>
+                        ) : item.state === "open" && item.currentPrice ? (
+                          <div className="ws-row">
+                            <span className="ws-fine">Current price</span>
+                            <strong>
+                              {formatStroops(item.currentPrice)} USDC
+                            </strong>
                           </div>
+                        ) : (
+                          item.base && (
+                            <div className="ws-row">
+                              <span className="ws-fine">Base price</span>
+                              <strong>{formatStroops(item.base)} USDC</strong>
+                            </div>
+                          )
+                        )}
+
+                        {item.recipients && (
+                          <ul className="ws-preview-list">
+                            {item.recipients.map((r) => (
+                              <li key={r.address}>
+                                <div className="ws-row">
+                                  <span>
+                                    {item.recipientLabels[r.address] ||
+                                      "Unlabeled"}
+                                  </span>
+                                  <span>
+                                    {(r.bps / 100)
+                                      .toFixed(2)
+                                      .replace(/\.00$/, "")}
+                                    %
+                                  </span>
+                                </div>
+                                <code className="ws-code nv-muted">
+                                  {r.address}
+                                </code>
+                              </li>
+                            ))}
+                          </ul>
+                        )}
+
+                        <div className="ws-actions">
+                          <a
+                            className="nv-button"
+                            data-kind="outline"
+                            href={item.sharePath}
+                          >
+                            Open checkout
+                          </a>
+                          {!item.onChainError &&
+                            item.state === "open" &&
+                            item.window !== "expired" && (
+                              <button
+                                className="nv-button"
+                                data-kind="outline"
+                                type="button"
+                                disabled={!!busyAction}
+                                onClick={() => handlePrepareCancel(item.linkId)}
+                              >
+                                {busyAction === `prepare-cancel-${item.linkId}`
+                                  ? "Simulating…"
+                                  : "Cancel link"}
+                              </button>
+                            )}
                         </div>
-                      )}
-                    </article>
-                  ))}
-                </div>
-              </section>
+
+                        {preparedCancel?.linkId === item.linkId && (
+                          <div className="ws-notice">
+                            <span className="nv-label">
+                              Confirm cancellation of #{item.linkId}
+                            </span>
+                            <div className="ws-row">
+                              <span>Estimated network fee</span>
+                              <strong>
+                                {formatXlm(preparedCancel.networkFeeStroops)}{" "}
+                                XLM
+                              </strong>
+                            </div>
+                            <div className="ws-actions">
+                              <button
+                                className="nv-button"
+                                type="button"
+                                disabled={!!busyAction}
+                                onClick={handleSignCancel}
+                              >
+                                {busyAction === `submit-cancel-${item.linkId}`
+                                  ? "Submitting…"
+                                  : "Sign & cancel link"}
+                              </button>
+                              <button
+                                className="nv-button"
+                                data-kind="outline"
+                                type="button"
+                                disabled={!!busyAction}
+                                onClick={() => setPreparedCancel(null)}
+                              >
+                                Keep open
+                              </button>
+                            </div>
+                          </div>
+                        )}
+                      </article>
+                    ))}
+                  </div>
+                </section>
+
+                <section className="ws-panel" data-surface="white">
+                  <div className="ws-row">
+                    <h2 className="nv-title">Protected agreements</h2>
+                    <button
+                      className="nv-button"
+                      data-kind="outline"
+                      type="button"
+                      disabled={escrowState.loading}
+                      onClick={() => void fetchEscrow(auth.wallet)}
+                    >
+                      {escrowState.loading ? "Refreshing…" : "Refresh"}
+                    </button>
+                  </div>
+
+                  {escrowState.status === "disabled" && (
+                    <p className="nv-muted">
+                      Protected checkout is disabled on this deployment.
+                    </p>
+                  )}
+
+                  {escrowState.status === "ready" &&
+                    escrowState.agreements.length === 0 && (
+                      <p className="nv-muted">
+                        No protected agreements linked to this wallet yet.
+                      </p>
+                    )}
+
+                  {escrowState.status === "ready" &&
+                    escrowState.agreements.length > 0 && (
+                      <div>
+                        {escrowState.agreements.map((ag) => (
+                          <article className="ws-link-card" key={ag.id}>
+                            <div className="ws-row">
+                              <div className="ws-stack">
+                                <strong>{ag.title}</strong>
+                                <span className="ws-fine">
+                                  {ag.merchantName} · {ag.role}
+                                </span>
+                              </div>
+                              <span
+                                className="nv-status"
+                                data-state={
+                                  ag.status === "closed"
+                                    ? "success"
+                                    : ag.status === "active"
+                                      ? "held"
+                                      : ag.status === "needs_reconciliation"
+                                        ? "error"
+                                        : "neutral"
+                                }
+                              >
+                                {ag.status.replace("_", " ")}
+                              </span>
+                            </div>
+                            <div className="ws-row ws-fine">
+                              <span>
+                                Principal: {formatStroops(ag.principal)} USDC
+                              </span>
+                              <span>
+                                Held: {formatStroops(ag.heldAmount)} USDC
+                              </span>
+                              <span>
+                                Released: {formatStroops(ag.releasedAmount)}{" "}
+                                USDC
+                              </span>
+                            </div>
+                            <div className="ws-actions">
+                              <Link
+                                className="nv-button"
+                                data-kind="outline"
+                                href={`/escrow/${ag.id}`}
+                              >
+                                Open agreement
+                              </Link>
+                            </div>
+                          </article>
+                        ))}
+                      </div>
+                    )}
+                </section>
+              </div>
             </div>
           </main>
         )}

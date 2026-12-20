@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 150 44" fill="#fcfcfc" role="img" aria-label="Novo">
+  <defs>
+    <path id="o" fill-rule="evenodd" d="M0 5H5V0H25V5H30V25H25V30H5V25H0ZM9 7V23H21V7Z"/>
+    <path id="arrow" d="M0 0H6V4H10V8H14V12H18V16H22V20H26V24H22V28H18V32H14V36H10V40H6V44H0V40H4V36H8V32H12V28H16V24H20V20H16V16H12V12H8V8H4V4H0Z"/>
+  </defs>
+  <g transform="translate(9 7) scale(.88 1) skewX(-15)">
+    <path d="M0 30V0H23V5H28V30H19V7H9V30Z"/>
+    <use href="#o" x="33"/>
+    <path d="M68 0H77V21H85V0H94V20H90V25H86V30H76V25H72V20H68Z"/>
+    <use href="#o" x="99"/>
+  </g>
+  <use href="#arrow" x="124" fill="#678af8"/>
+  <use href="#arrow" x="119" fill="#ff94ca"/>
+  <use href="#arrow" x="114" fill="#51f3ae"/>
+</svg>

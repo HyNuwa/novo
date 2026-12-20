@@ -68,6 +68,37 @@
   gap: var(--u2);
 }
 
+.novo .ws-stack-col {
+  display: flex;
+  flex-direction: column;
+  gap: var(--u6);
+  min-width: 0;
+}
+
+.novo .ws-mode-switch {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--u2);
+}
+
+.novo .ws-milestone-card {
+  border: 1px solid var(--divider);
+  border-radius: var(--radius-control);
+  padding: var(--u4);
+  background: var(--panel);
+  display: flex;
+  flex-direction: column;
+  gap: var(--u3);
+}
+
+.novo .ws-criterion-row {
+  border-top: 1px solid var(--divider);
+  padding-top: var(--u3);
+  display: flex;
+  flex-direction: column;
+  gap: var(--u2);
+}
+
 .novo .ws-row {
   display: flex;
   align-items: center;
