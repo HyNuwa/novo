@@ -75,7 +75,7 @@ function sacInstanceEntry() {
   return { key, val, liveUntilLedgerSeq: 9281229 };
 }
 
-function linkEntry(id, creatorAddress) {
+function linkEntry(id, creatorAddress, paidReceipt) {
   const key = xdr.LedgerKey.contractData(
     new xdr.LedgerKeyContractData({
       contract: new Contract(TESTNET_DIRECT_PIN.contractId)
@@ -85,6 +85,33 @@ function linkEntry(id, creatorAddress) {
       durability: xdr.ContractDataDurability.persistent,
     }),
   );
+  const stateVal = paidReceipt
+    ? xdr.ScVal.scvVec([
+        nativeToScVal("Paid", { type: "symbol" }),
+        xdr.ScVal.scvMap([
+          new xdr.ScMapEntry({
+            key: nativeToScVal("at", { type: "symbol" }),
+            val: nativeToScVal(paidReceipt.at, { type: "u64" }),
+          }),
+          new xdr.ScMapEntry({
+            key: nativeToScVal("credits", { type: "symbol" }),
+            val: xdr.ScVal.scvVec(
+              paidReceipt.credits.map((amount) =>
+                nativeToScVal(amount, { type: "i128" }),
+              ),
+            ),
+          }),
+          new xdr.ScMapEntry({
+            key: nativeToScVal("payer", { type: "symbol" }),
+            val: new Address(paidReceipt.payer).toScVal(),
+          }),
+          new xdr.ScMapEntry({
+            key: nativeToScVal("price", { type: "symbol" }),
+            val: nativeToScVal(paidReceipt.price, { type: "i128" }),
+          }),
+        ]),
+      ])
+    : xdr.ScVal.scvVec([nativeToScVal("Open", { type: "symbol" })]);
   const val = xdr.LedgerEntryData.contractData(
     new xdr.ContractDataEntry({
       ext: xdr.ExtensionPoint.v0(),
@@ -96,7 +123,7 @@ function linkEntry(id, creatorAddress) {
       val: xdr.ScVal.scvMap([
         new xdr.ScMapEntry({
           key: nativeToScVal("state", { type: "symbol" }),
-          val: xdr.ScVal.scvVec([nativeToScVal("Open", { type: "symbol" })]),
+          val: stateVal,
         }),
         new xdr.ScMapEntry({
           key: nativeToScVal("terms", { type: "symbol" }),
@@ -144,12 +171,12 @@ function linkEntry(id, creatorAddress) {
   return { key, val, liveUntilLedgerSeq: 6462900 };
 }
 
-function makeRpc(creatorAddress, predictedId = 3n) {
+function makeRpc(creatorAddress, predictedId = 3n, paidReceipt) {
   const byKey = new Map(
     [
       contractInstanceEntry(),
       sacInstanceEntry(),
-      linkEntry(predictedId, creatorAddress),
+      linkEntry(predictedId, creatorAddress, paidReceipt),
     ].map((e) => [e.key.toXDR("base64"), e]),
   );
   const txData = new xdr.SorobanTransactionData({
@@ -487,6 +514,60 @@ describe.skipIf(!process.env.NOVO_LOCAL_DB_PASSWORD)(
         }),
       );
       expect(switched.status).toBe(401);
+    });
+
+    test("returns settled paidPrice distinct from base for paid links", async () => {
+      const owner = makeWallet();
+      const payer = makeWallet();
+      const paidReceipt = {
+        payer: payer.account,
+        price: 90_000_000n,
+        at: 1_600n,
+        credits: [63_000_000n, 27_000_000n],
+      };
+      const rpc = makeRpc(owner.account, 4n, paidReceipt);
+      const api = workspaceLinksRoutes({
+        origin,
+        auth: identity,
+        rpc,
+        store: direct,
+      });
+
+      const ownerCookie = await signIn(owner);
+      const ownerHeaders = {
+        "x-novo-account": owner.account,
+        "x-novo-network": owner.network,
+      };
+      const ownerId = await identity.authorizeWorkspaceAccess(
+        ownerCookie.split("=")[1].split(".")[0],
+        { account: owner.account, network: owner.network },
+        ownerCookie.split("=")[1].split(".")[1],
+      );
+      await direct.saveLinkMetadata({
+        network: TESTNET_DIRECT_PIN.network,
+        contractId: TESTNET_DIRECT_PIN.contractId,
+        onChainId: 4n,
+        ownerId,
+        merchantName: "Studio Norte",
+        title: "Early Bird Paid Link",
+        recipientLabels: {
+          [owner.account]: "Lead",
+          [collaborator]: "Partner",
+        },
+      });
+
+      const res = await api.list(
+        req("/api/workspace/links", "GET", ownerCookie, ownerHeaders),
+      );
+      expect(res.status).toBe(200);
+      const body = await res.json();
+      expect(body.links).toHaveLength(1);
+      expect(body.links[0]).toMatchObject({
+        linkId: "4",
+        state: "paid",
+        base: "100000000",
+        paidPrice: "90000000",
+      });
     });
   },
 );

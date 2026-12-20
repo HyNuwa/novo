@@ -40,6 +40,7 @@ type OwnerLink = {
   early?: { amount: string; cutoff: string };
   expiresAt?: string;
   currentPrice?: string;
+  paidPrice?: string;
   recipients?: { address: string; bps: number }[];
 };
 
@@ -583,11 +584,12 @@ export function WorkspaceClient() {
 
   function addRecipient() {
     if (recipients.length >= 16) return;
+    const id = `r${nextRowId.current++}`;
     setPreparedPublish(null);
     setRecipients((prev) => [
       ...prev,
       {
-        id: `r${nextRowId.current++}`,
+        id,
         address: "",
         label: "",
         percent: "",
@@ -1607,13 +1609,25 @@ export function WorkspaceClient() {
                         </span>
                       </div>
 
-                      {item.base && (
+                      {item.state === "paid" && item.paidPrice ? (
                         <div className="ws-row">
-                          <span className="ws-fine">Current / base</span>
+                          <span className="ws-fine">Paid</span>
+                          <strong>{formatStroops(item.paidPrice)} USDC</strong>
+                        </div>
+                      ) : item.state === "open" && item.currentPrice ? (
+                        <div className="ws-row">
+                          <span className="ws-fine">Current price</span>
                           <strong>
-                            {formatStroops(item.currentPrice ?? item.base)} USDC
+                            {formatStroops(item.currentPrice)} USDC
                           </strong>
                         </div>
+                      ) : (
+                        item.base && (
+                          <div className="ws-row">
+                            <span className="ws-fine">Base price</span>
+                            <strong>{formatStroops(item.base)} USDC</strong>
+                          </div>
+                        )
                       )}
 
                       {item.recipients && (

@@ -196,6 +196,7 @@ export function workspaceLinksRoutes(deps: {
               early?: { amount: string; cutoff: string };
               expiresAt: string;
               currentPrice?: string;
+              paidPrice?: string;
               recipients: { address: string; bps: number }[];
             } = {
               ...baseItem,
@@ -214,6 +215,9 @@ export function workspaceLinksRoutes(deps: {
             }
             if (view.currentPrice !== undefined) {
               item.currentPrice = view.currentPrice.toString();
+            }
+            if (view.state.status === "paid") {
+              item.paidPrice = view.state.receipt.price.toString();
             }
             return item;
           } catch {

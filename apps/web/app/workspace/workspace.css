@@ -91,6 +91,7 @@
 .novo .ws-field-group label {
   font-size: var(--caption);
   font-weight: 600;
+  touch-action: manipulation;
 }
 
 .novo .ws-recipient {
@@ -172,7 +173,10 @@
   padding-top: 0;
 }
 
-.novo .ws-page .nv-button {
+.novo .ws-page .nv-button,
+.novo .ws-page .nv-field,
+.novo .ws-page .nv-switch,
+.novo .ws-page .nv-switch input {
   touch-action: manipulation;
 }
 
