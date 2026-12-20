@@ -1,6 +1,6 @@
 # 0015 · Separate protected release and resolution routes
 
-Proposed · [Escrow requirements](../../openspec/specs/escrow-milestones/spec.md) · [Testnet evidence](../testnet-evidence.md)
+Accepted for Testnet pilot · 2026-12-20 · [Escrow requirements](../../openspec/specs/escrow-milestones/spec.md) · [Testnet evidence](../testnet-evidence.md) · [Resolver governance](0017-pilot-resolver-governance.md)
 
 ## Why two routes?
 
@@ -19,4 +19,4 @@ Bind authorization to the agreement, milestone, action and amounts. Neither rout
 
 ## Consequences
 
-Two contracts add deployment, verification and recovery work. Do not reuse the direct payment operation or fall back to a manual split. Keep protected team funding disabled until [qualification](../research-mvp.md) covers all entry points, failure paths and the chosen asset. The prototype used fixed instructions, not configurable agreements.
+Two contracts add deployment, verification and recovery work. Do not reuse the direct payment operation or fall back to a manual split. Experiment 3 qualified both configurable route contracts (`novo-escrow-release` and `novo-escrow-resolution`) with Circle Testnet USDC against the pinned Trustless Work V2 WASM. Keep protected team funding disabled until the live 2-of-3 multisig exit path under [ADR-0017](0017-pilot-resolver-governance.md) is verified and Increment 5 completes UI, disclosure and evidence integration.

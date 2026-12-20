@@ -51,11 +51,12 @@ Both payment modes are in scope. Decisions are proposed unless marked accepted.
 - [0009 Separate Novo pricing from network and provider costs](adr/0009-fees.md) — accepted
 - [0010 Pin deployment identity instead of silently upgrading agreements](adr/0010-contract-lifecycle.md)
 - [0011 Separate deterministic checks from Testnet evidence](adr/0011-verification.md)
-- [0012 Isolate protected agreements behind a Trustless Work adapter](adr/0012-escrow.md)
+- [0012 Isolate protected agreements behind a Trustless Work adapter](adr/0012-escrow.md) — accepted for Testnet pilot
 - [0013 Review evidence and escalate silence without automatic payout](adr/0013-milestone-review.md) — accepted policy
 - [0014 Show payment destinations without publishing team records](adr/0014-split-visibility.md) — accepted policy
-- [0015 Separate protected release and resolution routes](adr/0015-protected-splits.md) — proposed
+- [0015 Separate protected release and resolution routes](adr/0015-protected-splits.md) — accepted for Testnet pilot
 - [0016 Start with a TypeScript workspace and a separate Rust contract](adr/0016-application-stack.md) — accepted
+- [0017 Govern the Testnet pilot resolver with a 2-of-3 multisig](adr/0017-pilot-resolver-governance.md) — accepted Testnet pilot policy
 
 ## Before the pilot
 

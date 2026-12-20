@@ -21,7 +21,7 @@ The [application stack](adr/0016-application-stack.md) is accepted. Integration 
 | Hosted integration | Hosting for web, worker and PostgreSQL | Demonstrate independent worker restart and database recovery. |
 | Wallet integration | Wallet coverage, recipient cap, Testnet asset issuer and contract | On desktop and mobile, test SEP-10 login, guest payment without login, protected role checks, signing rejection and session invalidation. Verify worker and database recovery separately. |
 | Testnet deployment | Deployment pins, state retention and [fee policy](adr/0009-fees.md) | Rehearse restoration, block unknown code and verify fee disclosure before signing. |
-| Escrow funding | Who will arbitrate, at what cost, and what if unavailable? | Named independent resolver, accepted escalation policy, tested exit path and disclosed lock risk. |
+| Escrow funding | Who will arbitrate, at what cost, and what if unavailable? | Testnet pilot policy accepted in [ADR-0017](adr/0017-pilot-resolver-governance.md) (dedicated 2-of-3 multisig operator, `0 USDC`, `72h` SLA, disclosed lock risk); live Testnet 2-of-3 backup recovery test still required before enabling protected funding. |
 | Evidence collection | Where will private submissions live and for how long? | Access, revocation, retention and deletion tests covering active disputes. |
 | Any real-money use | Separate production review | Security review, operational ownership, legal assessment and explicit authorization. Not a pilot milestone. |
 
