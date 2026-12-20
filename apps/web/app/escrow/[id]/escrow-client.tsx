@@ -6,6 +6,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import logoNight from "../../../design/novo-night.svg";
 import {
   CONTRACT_ID_RE,
+  STELLAR_ACCOUNT_RE,
   STELLAR_ADDR_RE,
   describeAgreementNextActor,
   describeMilestoneNextActor,
@@ -191,6 +192,38 @@ type PreparedState = {
   };
 };
 
+type EscrowDeployStep =
+  | "deploy_escrow"
+  | "deploy_release"
+  | "deploy_resolution"
+  | "initialize_escrow";
+
+type EscrowDeployProgress = {
+  escrowContractId: string;
+  releaseRouteId: string;
+  resolutionRouteId: string;
+  steps: Record<EscrowDeployStep, boolean>;
+  defaultFeeAddress?: string;
+};
+
+type PreparedEscrowDeploy = {
+  step: EscrowDeployStep;
+  xdr: string;
+  txHash: string;
+  networkFeeStroops: string;
+  novoFeeStroops: "0";
+  escrowContractId: string;
+  releaseRouteId: string;
+  resolutionRouteId: string;
+};
+
+const DEPLOY_STEPS: { id: EscrowDeployStep; label: string }[] = [
+  { id: "deploy_escrow", label: "1. Deploy escrow contract" },
+  { id: "deploy_release", label: "2. Deploy release route" },
+  { id: "deploy_resolution", label: "3. Deploy resolution route" },
+  { id: "initialize_escrow", label: "4. Initialize escrow" },
+];
+
 type LoadState =
   | { status: "idle" }
   | { status: "loading" }
@@ -286,6 +319,12 @@ export function EscrowClient({ agreementId }: { agreementId: string }) {
     adminAddress: "",
     feeAddress: "",
   });
+  const [deployProgress, setDeployProgress] =
+    useState<EscrowDeployProgress | null>(null);
+  const [loadingDeploy, setLoadingDeploy] = useState(false);
+  const [deployFeeAddress, setDeployFeeAddress] = useState("");
+  const [preparedDeploy, setPreparedDeploy] =
+    useState<PreparedEscrowDeploy | null>(null);
 
   // Per-milestone form states
   const [deliveryInputs, setDeliveryInputs] = useState<
@@ -316,6 +355,8 @@ export function EscrowClient({ agreementId }: { agreementId: string }) {
     setAuth({ step: "connect", ...(message ? { message } : {}) });
     setLoad({ status: "idle" });
     setPreparedState(null);
+    setDeployProgress(null);
+    setPreparedDeploy(null);
     setNotice("");
     setErrorMsg("");
     pendingAuth.current = pendingAuth.current.then(logoutServer);
@@ -328,6 +369,33 @@ export function EscrowClient({ agreementId }: { agreementId: string }) {
       "X-Novo-Network": wallet.identity.network,
     }),
     [],
+  );
+
+  const fetchDeployProgress = useCallback(
+    async (wallet: WalletHandle) => {
+      setLoadingDeploy(true);
+      try {
+        const response = await fetch(
+          `/api/escrow/${encodeURIComponent(agreementId)}/deploy-status`,
+          {
+            cache: "no-store",
+            redirect: "error",
+            headers: authHeaders(wallet),
+          },
+        );
+        if (response.status === 401) {
+          endSession("Session expired. Sign in again.");
+          return;
+        }
+        if (!response.ok) return;
+        const data = (await response.json()) as EscrowDeployProgress;
+        setDeployProgress(data);
+        setDeployFeeAddress((prev) => prev || data.defaultFeeAddress || "");
+      } finally {
+        setLoadingDeploy(false);
+      }
+    },
+    [agreementId, authHeaders, endSession],
   );
 
   const fetchAgreement = useCallback(
@@ -377,6 +445,12 @@ export function EscrowClient({ agreementId }: { agreementId: string }) {
           agreement,
           lockRiskDisclosure: body.lockRiskDisclosure ?? "",
         });
+        if (agreement.role === "creator" && agreement.status === "accepted") {
+          void fetchDeployProgress(wallet);
+        } else {
+          setDeployProgress(null);
+          setPreparedDeploy(null);
+        }
         setFundAmountUsdc((prev) => {
           if (prev) return prev;
           return BigInt(agreement.shortfallAmount) > 0n
@@ -402,7 +476,7 @@ export function EscrowClient({ agreementId }: { agreementId: string }) {
         });
       }
     },
-    [agreementId, authHeaders, endSession],
+    [agreementId, authHeaders, endSession, fetchDeployProgress],
   );
 
   function startConnect() {
@@ -524,30 +598,117 @@ export function EscrowClient({ agreementId }: { agreementId: string }) {
     }
   }
 
-  async function handleBindContracts() {
+  async function handlePrepareDeploy(step: EscrowDeployStep) {
     if (auth.step !== "ready") return;
-    const trimmed = {
-      escrowContractId: bindForm.escrowContractId.trim(),
-      releaseRouteId: bindForm.releaseRouteId.trim(),
-      resolutionRouteId: bindForm.resolutionRouteId.trim(),
-      adminAddress: bindForm.adminAddress.trim(),
-      feeAddress: bindForm.feeAddress.trim(),
-    };
-    if (
-      !CONTRACT_ID_RE.test(trimmed.escrowContractId) ||
-      !CONTRACT_ID_RE.test(trimmed.releaseRouteId) ||
-      !CONTRACT_ID_RE.test(trimmed.resolutionRouteId)
-    ) {
-      setErrorMsg("Contract IDs must be valid Stellar contract IDs (C…).");
+    const feeAddr = deployFeeAddress.trim();
+    if (!STELLAR_ACCOUNT_RE.test(feeAddr)) {
+      setErrorMsg(
+        "Enter a valid Trustless Work fee address (G…) before simulating deployment.",
+      );
       return;
     }
-    if (
-      !STELLAR_ADDR_RE.test(trimmed.adminAddress) ||
-      !STELLAR_ADDR_RE.test(trimmed.feeAddress)
-    ) {
-      setErrorMsg("Admin and fee addresses must be valid Stellar addresses.");
+    setBusyAction(`prepare-deploy-${step}`);
+    setErrorMsg("");
+    setNotice("");
+    setPreparedDeploy(null);
+    try {
+      const response = await fetch(
+        `/api/escrow/${encodeURIComponent(agreementId)}/prepare-deploy`,
+        {
+          method: "POST",
+          cache: "no-store",
+          redirect: "error",
+          headers: authHeaders(auth.wallet, true),
+          body: JSON.stringify({ step, feeAddress: feeAddr }),
+        },
+      );
+      if (response.status === 401) {
+        endSession("Session expired. Sign in again.");
+        return;
+      }
+      const body = (await response.json().catch(() => ({}))) as
+        PreparedEscrowDeploy | { error?: string };
+      if (!response.ok || !("xdr" in body)) {
+        setErrorMsg(
+          "error" in body && body.error
+            ? body.error
+            : "Could not simulate deployment step.",
+        );
+        return;
+      }
+      setPreparedDeploy(body);
+      setAnnouncement(
+        `Deployment step simulated. Estimated network fee ${formatXlm(body.networkFeeStroops)} XLM.`,
+      );
+    } finally {
+      setBusyAction("");
+    }
+  }
+
+  async function handleSignDeploy(prepared: PreparedEscrowDeploy) {
+    if (auth.step !== "ready") return;
+    setErrorMsg("");
+    let signedXdr: string;
+    try {
+      signedXdr = await auth.wallet.sign(prepared.xdr);
+    } catch {
+      setNotice("Signature cancelled. Deployment step was not submitted.");
+      setAnnouncement("Signature cancelled.");
       return;
     }
+    setBusyAction(`submit-deploy-${prepared.step}`);
+    setNotice("");
+    try {
+      const response = await fetch(
+        `/api/escrow/${encodeURIComponent(agreementId)}/submit-deploy`,
+        {
+          method: "POST",
+          cache: "no-store",
+          redirect: "error",
+          headers: authHeaders(auth.wallet, true),
+          body: JSON.stringify({ step: prepared.step, signedXdr }),
+        },
+      );
+      if (response.status === 401) {
+        endSession("Session expired. Sign in again.");
+        return;
+      }
+      const body = (await response.json().catch(() => ({}))) as {
+        status?: string;
+        txHash?: string;
+        ledger?: number;
+        error?: string;
+      };
+      if (response.status === 202 || body.status === "pending") {
+        setPreparedDeploy(null);
+        setNotice(
+          `Deployment step pending confirmation (${body.txHash ?? "unknown"}). Refresh status shortly.`,
+        );
+        return;
+      }
+      if (!response.ok || body.status !== "confirmed") {
+        setErrorMsg(body.error ?? "Deployment transaction failed on Testnet.");
+        return;
+      }
+      setPreparedDeploy(null);
+      setNotice(
+        `Deployment step confirmed on ledger #${String(body.ledger ?? "")}.`,
+      );
+      setAnnouncement("Deployment step confirmed.");
+      await fetchDeployProgress(auth.wallet);
+    } finally {
+      setBusyAction("");
+    }
+  }
+
+  async function handleBindPayload(trimmed: {
+    escrowContractId: string;
+    releaseRouteId: string;
+    resolutionRouteId: string;
+    adminAddress: string;
+    feeAddress: string;
+  }) {
+    if (auth.step !== "ready") return;
     setBusyAction("bind");
     setErrorMsg("");
     setNotice("");
@@ -581,6 +742,33 @@ export function EscrowClient({ agreementId }: { agreementId: string }) {
     } finally {
       setBusyAction("");
     }
+  }
+
+  async function handleBindContracts() {
+    if (auth.step !== "ready") return;
+    const trimmed = {
+      escrowContractId: bindForm.escrowContractId.trim(),
+      releaseRouteId: bindForm.releaseRouteId.trim(),
+      resolutionRouteId: bindForm.resolutionRouteId.trim(),
+      adminAddress: bindForm.adminAddress.trim(),
+      feeAddress: bindForm.feeAddress.trim(),
+    };
+    if (
+      !CONTRACT_ID_RE.test(trimmed.escrowContractId) ||
+      !CONTRACT_ID_RE.test(trimmed.releaseRouteId) ||
+      !CONTRACT_ID_RE.test(trimmed.resolutionRouteId)
+    ) {
+      setErrorMsg("Contract IDs must be valid Stellar contract IDs (C…).");
+      return;
+    }
+    if (
+      !STELLAR_ADDR_RE.test(trimmed.adminAddress) ||
+      !STELLAR_ADDR_RE.test(trimmed.feeAddress)
+    ) {
+      setErrorMsg("Admin and fee addresses must be valid Stellar addresses.");
+      return;
+    }
+    await handleBindPayload(trimmed);
   }
 
   async function handleDeliverEvidence(ms: EscrowMilestoneView) {
@@ -1423,106 +1611,342 @@ export function EscrowClient({ agreementId }: { agreementId: string }) {
 
               {agreement.role === "creator" &&
                 agreement.status === "accepted" && (
-                  <div className="es-action-box">
-                    <span className="nv-label">
-                      Bind verified Testnet contracts
-                    </span>
-                    <p className="es-fine">
-                      The server verifies pinned Trustless Work V2 and route
-                      WASM hashes, milestone totals, and roles before moving to
-                      funding.
-                    </p>
-                    <div className="es-fields-2">
-                      <div className="es-field-group">
-                        <label htmlFor="bind-escrow">Escrow contract ID</label>
-                        <input
-                          id="bind-escrow"
-                          className="nv-field es-code"
-                          placeholder="C…"
-                          value={bindForm.escrowContractId}
-                          onChange={(e) =>
-                            setBindForm((p) => ({
-                              ...p,
-                              escrowContractId: e.target.value,
-                            }))
-                          }
-                        />
+                  <div className="es-stack-lg">
+                    <div className="es-action-box">
+                      <div className="es-row">
+                        <span className="nv-label">
+                          Guided Testnet deployment (no CLI required)
+                        </span>
+                        <button
+                          className="nv-button"
+                          data-kind="outline"
+                          type="button"
+                          disabled={loadingDeploy || !!busyAction}
+                          onClick={() => void fetchDeployProgress(auth.wallet)}
+                        >
+                          {loadingDeploy ? "Checking…" : "Refresh status"}
+                        </button>
                       </div>
-                      <div className="es-field-group">
-                        <label htmlFor="bind-release">Release route ID</label>
-                        <input
-                          id="bind-release"
-                          className="nv-field es-code"
-                          placeholder="C…"
-                          value={bindForm.releaseRouteId}
-                          onChange={(e) =>
-                            setBindForm((p) => ({
-                              ...p,
-                              releaseRouteId: e.target.value,
-                            }))
-                          }
-                        />
-                      </div>
-                      <div className="es-field-group">
-                        <label htmlFor="bind-resolution">
-                          Resolution route ID
-                        </label>
-                        <input
-                          id="bind-resolution"
-                          className="nv-field es-code"
-                          placeholder="C…"
-                          value={bindForm.resolutionRouteId}
-                          onChange={(e) =>
-                            setBindForm((p) => ({
-                              ...p,
-                              resolutionRouteId: e.target.value,
-                            }))
-                          }
-                        />
-                      </div>
-                      <div className="es-field-group">
-                        <label htmlFor="bind-admin">Admin address</label>
-                        <input
-                          id="bind-admin"
-                          className="nv-field es-code"
-                          placeholder="G… or C…"
-                          value={bindForm.adminAddress}
-                          onChange={(e) =>
-                            setBindForm((p) => ({
-                              ...p,
-                              adminAddress: e.target.value,
-                            }))
-                          }
-                        />
-                      </div>
+                      <p className="es-fine">
+                        Deploy and initialize the pinned Trustless Work V2
+                        escrow and route contracts directly with your wallet,
+                        then verify and bind them to this agreement.
+                      </p>
+
+                      {deployProgress && (
+                        <>
+                          <dl className="es-kv">
+                            <div>
+                              <dt>Derived escrow contract</dt>
+                              <dd className="es-code">
+                                {deployProgress.escrowContractId}
+                              </dd>
+                            </div>
+                            <div>
+                              <dt>Derived release route</dt>
+                              <dd className="es-code">
+                                {deployProgress.releaseRouteId}
+                              </dd>
+                            </div>
+                            <div>
+                              <dt>Derived resolution route</dt>
+                              <dd className="es-code">
+                                {deployProgress.resolutionRouteId}
+                              </dd>
+                            </div>
+                          </dl>
+
+                          <div className="es-field-group">
+                            <label htmlFor="deploy-fee-addr">
+                              Trustless Work fee address
+                            </label>
+                            <input
+                              id="deploy-fee-addr"
+                              className="nv-field es-code"
+                              placeholder="G…"
+                              value={deployFeeAddress}
+                              onChange={(e) => {
+                                setDeployFeeAddress(e.target.value);
+                                setPreparedDeploy(null);
+                              }}
+                            />
+                            <span className="es-fine">
+                              Must hold a Circle Testnet USDC trustline and be
+                              distinct from creator, client, resolver, and
+                              payout recipients.
+                            </span>
+                          </div>
+
+                          {(() => {
+                            const nextIdx = DEPLOY_STEPS.findIndex(
+                              (s) => !deployProgress.steps[s.id],
+                            );
+                            const allDeployed = nextIdx === -1;
+                            const nextStep = allDeployed
+                              ? null
+                              : DEPLOY_STEPS[nextIdx];
+                            return (
+                              <>
+                                <ol className="es-deploy-steps">
+                                  {DEPLOY_STEPS.map((s, idx) => {
+                                    const done = deployProgress.steps[s.id];
+                                    const isNext = !done && idx === nextIdx;
+                                    return (
+                                      <li key={s.id}>
+                                        <span>{s.label}</span>
+                                        <span
+                                          className="nv-status"
+                                          data-state={
+                                            done
+                                              ? "success"
+                                              : isNext
+                                                ? "pending"
+                                                : "neutral"
+                                          }
+                                        >
+                                          {done
+                                            ? "Done"
+                                            : isNext
+                                              ? "Next"
+                                              : "Waiting"}
+                                        </span>
+                                      </li>
+                                    );
+                                  })}
+                                  <li>
+                                    <span>5. Verify &amp; bind agreement</span>
+                                    <span
+                                      className="nv-status"
+                                      data-state={
+                                        allDeployed ? "pending" : "neutral"
+                                      }
+                                    >
+                                      {allDeployed ? "Next" : "Waiting"}
+                                    </span>
+                                  </li>
+                                </ol>
+
+                                {nextStep ? (
+                                  <div className="es-actions">
+                                    <button
+                                      className="nv-button"
+                                      type="button"
+                                      disabled={!!busyAction}
+                                      onClick={() =>
+                                        void handlePrepareDeploy(nextStep.id)
+                                      }
+                                    >
+                                      {busyAction ===
+                                      `prepare-deploy-${nextStep.id}`
+                                        ? "Simulating…"
+                                        : `Simulate step ${nextIdx + 1} of 4`}
+                                    </button>
+                                  </div>
+                                ) : (
+                                  <div className="es-actions">
+                                    <button
+                                      className="nv-button"
+                                      type="button"
+                                      disabled={!!busyAction}
+                                      onClick={() => {
+                                        const feeAddr = deployFeeAddress.trim();
+                                        if (!STELLAR_ACCOUNT_RE.test(feeAddr)) {
+                                          setErrorMsg(
+                                            "Enter the Trustless Work fee address (G…) used during deployment.",
+                                          );
+                                          return;
+                                        }
+                                        void handleBindPayload({
+                                          escrowContractId:
+                                            deployProgress.escrowContractId,
+                                          releaseRouteId:
+                                            deployProgress.releaseRouteId,
+                                          resolutionRouteId:
+                                            deployProgress.resolutionRouteId,
+                                          adminAddress:
+                                            auth.wallet.identity.account,
+                                          feeAddress: feeAddr,
+                                        });
+                                      }}
+                                    >
+                                      {busyAction === "bind"
+                                        ? "Verifying…"
+                                        : "Verify & bind deployed contracts"}
+                                    </button>
+                                  </div>
+                                )}
+
+                                {preparedDeploy && nextStep && (
+                                  <div className="es-notice">
+                                    <span className="nv-label">
+                                      Simulation preview · {nextStep.label}
+                                    </span>
+                                    <div className="es-row es-tabular">
+                                      <span>Target contract</span>
+                                      <code className="es-code">
+                                        {preparedDeploy.step ===
+                                        "deploy_release"
+                                          ? preparedDeploy.releaseRouteId
+                                          : preparedDeploy.step ===
+                                              "deploy_resolution"
+                                            ? preparedDeploy.resolutionRouteId
+                                            : preparedDeploy.escrowContractId}
+                                      </code>
+                                    </div>
+                                    <div className="es-row es-tabular">
+                                      <span>Estimated network fee</span>
+                                      <strong>
+                                        {formatXlm(
+                                          preparedDeploy.networkFeeStroops,
+                                        )}{" "}
+                                        XLM
+                                      </strong>
+                                    </div>
+                                    <div className="es-row es-tabular">
+                                      <span>Novo fee</span>
+                                      <strong>0.00 USDC</strong>
+                                    </div>
+                                    <div className="es-actions">
+                                      <button
+                                        className="nv-button"
+                                        type="button"
+                                        disabled={!!busyAction}
+                                        onClick={() =>
+                                          void handleSignDeploy(preparedDeploy)
+                                        }
+                                      >
+                                        {busyAction ===
+                                        `submit-deploy-${preparedDeploy.step}`
+                                          ? "Submitting…"
+                                          : `Sign & submit step ${nextIdx + 1} of 4`}
+                                      </button>
+                                      <button
+                                        className="nv-button"
+                                        data-kind="outline"
+                                        type="button"
+                                        disabled={!!busyAction}
+                                        onClick={() => setPreparedDeploy(null)}
+                                      >
+                                        Discard simulation
+                                      </button>
+                                    </div>
+                                  </div>
+                                )}
+                              </>
+                            );
+                          })()}
+                        </>
+                      )}
                     </div>
-                    <div className="es-field-group">
-                      <label htmlFor="bind-fee">Fee sink address</label>
-                      <input
-                        id="bind-fee"
-                        className="nv-field es-code"
-                        placeholder="G… or C…"
-                        value={bindForm.feeAddress}
-                        onChange={(e) =>
-                          setBindForm((p) => ({
-                            ...p,
-                            feeAddress: e.target.value,
-                          }))
-                        }
-                      />
-                    </div>
-                    <div className="es-actions">
-                      <button
-                        className="nv-button"
-                        type="button"
-                        disabled={!!busyAction}
-                        onClick={() => void handleBindContracts()}
-                      >
-                        {busyAction === "bind"
-                          ? "Verifying…"
-                          : "Verify & bind contracts"}
-                      </button>
-                    </div>
+
+                    <details className="es-details">
+                      <summary>
+                        <span>Manual contract binding (advanced / CLI)</span>
+                        <span className="nv-label">Override</span>
+                      </summary>
+                      <div className="es-details-body">
+                        <p className="es-fine">
+                          The server verifies pinned Trustless Work V2 and route
+                          WASM hashes, milestone totals, and roles before moving
+                          to funding.
+                        </p>
+                        <div className="es-fields-2">
+                          <div className="es-field-group">
+                            <label htmlFor="bind-escrow">
+                              Escrow contract ID
+                            </label>
+                            <input
+                              id="bind-escrow"
+                              className="nv-field es-code"
+                              placeholder="C…"
+                              value={bindForm.escrowContractId}
+                              onChange={(e) =>
+                                setBindForm((p) => ({
+                                  ...p,
+                                  escrowContractId: e.target.value,
+                                }))
+                              }
+                            />
+                          </div>
+                          <div className="es-field-group">
+                            <label htmlFor="bind-release">
+                              Release route ID
+                            </label>
+                            <input
+                              id="bind-release"
+                              className="nv-field es-code"
+                              placeholder="C…"
+                              value={bindForm.releaseRouteId}
+                              onChange={(e) =>
+                                setBindForm((p) => ({
+                                  ...p,
+                                  releaseRouteId: e.target.value,
+                                }))
+                              }
+                            />
+                          </div>
+                          <div className="es-field-group">
+                            <label htmlFor="bind-resolution">
+                              Resolution route ID
+                            </label>
+                            <input
+                              id="bind-resolution"
+                              className="nv-field es-code"
+                              placeholder="C…"
+                              value={bindForm.resolutionRouteId}
+                              onChange={(e) =>
+                                setBindForm((p) => ({
+                                  ...p,
+                                  resolutionRouteId: e.target.value,
+                                }))
+                              }
+                            />
+                          </div>
+                          <div className="es-field-group">
+                            <label htmlFor="bind-admin">Admin address</label>
+                            <input
+                              id="bind-admin"
+                              className="nv-field es-code"
+                              placeholder="G… or C…"
+                              value={bindForm.adminAddress}
+                              onChange={(e) =>
+                                setBindForm((p) => ({
+                                  ...p,
+                                  adminAddress: e.target.value,
+                                }))
+                              }
+                            />
+                          </div>
+                        </div>
+                        <div className="es-field-group">
+                          <label htmlFor="bind-fee">Fee sink address</label>
+                          <input
+                            id="bind-fee"
+                            className="nv-field es-code"
+                            placeholder="G… or C…"
+                            value={bindForm.feeAddress}
+                            onChange={(e) =>
+                              setBindForm((p) => ({
+                                ...p,
+                                feeAddress: e.target.value,
+                              }))
+                            }
+                          />
+                        </div>
+                        <div className="es-actions">
+                          <button
+                            className="nv-button"
+                            type="button"
+                            disabled={!!busyAction}
+                            onClick={() => void handleBindContracts()}
+                          >
+                            {busyAction === "bind"
+                              ? "Verifying…"
+                              : "Verify & bind contracts"}
+                          </button>
+                        </div>
+                      </div>
+                    </details>
                   </div>
                 )}
 

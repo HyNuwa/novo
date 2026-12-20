@@ -21,6 +21,7 @@ function configure() {
     throw new Error("Invalid origin");
   }
   const schema = process.env.NOVO_DB_SCHEMA;
+  const defaultFeeAddress = process.env.NOVO_TESTNET_ESCROW_FEE_ADDRESS;
   return protectedEscrowRoutes({
     origin: url.origin,
     enabled: true,
@@ -31,6 +32,7 @@ function configure() {
     ),
     rpc: createTestnetEscrowRpc(),
     escrow: localProtectedEscrowStore(NOVO_LOCAL_DB_PASSWORD, schema),
+    ...(defaultFeeAddress ? { defaultFeeAddress } : {}),
   });
 }
 
@@ -65,7 +67,15 @@ export function escrowEndpoint(action: "list" | "create") {
 }
 
 export function escrowIdEndpoint(
-  action: "get" | "accept" | "bind" | "prepareAction" | "submitAction",
+  action:
+    | "get"
+    | "accept"
+    | "bind"
+    | "deployStatus"
+    | "prepareDeploy"
+    | "submitDeploy"
+    | "prepareAction"
+    | "submitAction",
 ) {
   return async (
     req: NextRequest,

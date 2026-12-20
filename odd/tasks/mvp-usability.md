@@ -12,10 +12,11 @@ Closes the two remaining MVP product UX gaps before hosted Testnet pilot deploym
 ## Tasks
 
 - T1 · S1 · verified (24/24 files, 110/110 tests, 33/33 Rust tests, build clean) · inline · Saved teams schema, store, API routes, `/workspace` UI, and tests.
-- T2 · S2 · pending · inline · Guided Soroban escrow deployment wizard on `/escrow/[id]`.
+- T2 · S2 · verified (24/24 files, 112/112 tests, 33/33 Rust tests, 3 new deploy routes built) · inline · Guided Soroban escrow deployment wizard on `/escrow/[id]`.
 - T3 · S3 · pending · inline · Live Chrome `kero-audit` and full regression suite.
 
 ## Log
 
 - L0. Increment 6 (`Pilot`) merged to `master` and pushed at `4784fe1`. Branch `feat/mvp-usability` created for the two product usability slices.
 - L1. T1 verified: added `packages/database/sql/005_saved_teams.sql`, owner-scoped `savedTeamsStore` (`packages/database/src/teams.ts`, `packages/database/test/teams.test.mjs`), `/api/workspace/teams` and `/api/workspace/teams/[id]` (`workspace-teams-routes.ts`, `server-teams.ts`, `workspace-teams-routes.test.mjs`), and `/workspace` reuse/save/edit/archive UI preserving strict mode row IDs and published links. Passed Prettier, `pnpm typecheck`, `pnpm lint`, `pnpm contracts:test` (`33/33`), `pnpm build`, and `pnpm test` (`24/24` files, `110/110` tests, `0` skipped). Local commit only, no merge or push.
+- L2. T2 verified: added deterministic Soroban contract deployment helpers (`deriveEscrowDeploymentIds`, `inspectDeployProgress`, `prepareEscrowDeployStep`, `verifySignedDeployEnvelope`) in `apps/web/lib/protected-escrow.ts` matching live Trustless Work V2 XDR field types and strict lexicographical map keys, gated creator-only routes `/api/escrow/[id]/{deploy-status,prepare-deploy,submit-deploy}`, 5-step Guided Testnet Deployment wizard on `/escrow/[id]` (keeping manual CLI binding inside collapsed `<details>`), and adapter + route tests (`protected-escrow.test.mjs`, `protected-routes.test.mjs`). Passed Prettier, `pnpm typecheck`, `pnpm lint`, `pnpm contracts:test` (`33/33`), `pnpm build`, and `pnpm test` (`24/24` files, `112/112` tests, `0` skipped). Local commit only, no merge or push.

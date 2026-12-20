@@ -802,5 +802,168 @@ describe.skipIf(!process.env.NOVO_LOCAL_DB_PASSWORD)(
       expect(finalCreator.agreement.status).toBe("closed");
       expect(finalCreator.agreement.heldAmount).toBe("0");
     });
+
+    test("gates guided deploy endpoints strictly to creator on accepted agreements", async () => {
+      const creator = makeWallet();
+      const client = makeWallet();
+      const resolver = makeWallet();
+      const stranger = makeWallet();
+      const feeAddr = Keypair.random().publicKey();
+
+      const sCreator = await signIn(creator);
+      const sClient = await signIn(client);
+      const sStranger = await signIn(stranger);
+
+      const rpc = buildRpc(
+        {
+          creator: creator.account,
+          client: client.account,
+          resolver: resolver.account,
+          admin: creator.account,
+          fee: feeAddr,
+        },
+        [
+          {
+            amount: "10000000",
+            recipients: [{ address: creator.account, bps: 10_000 }],
+          },
+          {
+            amount: "10000000",
+            recipients: [{ address: creator.account, bps: 10_000 }],
+          },
+        ],
+      );
+      const api = protectedEscrowRoutes({
+        origin,
+        enabled: true,
+        auth: identity,
+        rpc,
+        escrow,
+        defaultFeeAddress: feeAddr,
+      });
+
+      const created = await (
+        await api.create(
+          req("/api/escrow", "POST", sCreator.cookie, sCreator.headers, {
+            clientAddress: client.account,
+            resolverAddress: resolver.account,
+            merchantName: "Studio Norte",
+            title: "Deploy Wizard Test",
+            principal: "20000000",
+            milestones: [
+              {
+                title: "Stage 1",
+                amount: "10000000",
+                revisionAllowance: 1,
+                criteria: [
+                  { id: "c1", label: "Link", requiredEvidence: "URL" },
+                ],
+                recipients: [{ address: creator.account, bps: 10_000 }],
+              },
+              {
+                title: "Stage 2",
+                amount: "10000000",
+                revisionAllowance: 1,
+                criteria: [
+                  { id: "c1", label: "Link", requiredEvidence: "URL" },
+                ],
+                recipients: [{ address: creator.account, bps: 10_000 }],
+              },
+            ],
+          }),
+        )
+      ).json();
+      await api.accept(
+        req(
+          `/api/escrow/${created.id}/accept`,
+          "POST",
+          sClient.cookie,
+          sClient.headers,
+          { termsHash: created.termsHash },
+        ),
+        created.id,
+      );
+
+      // Client and stranger rejected on deployStatus
+      expect(
+        (
+          await api.deployStatus(
+            req(
+              `/api/escrow/${created.id}/deploy-status`,
+              "GET",
+              sClient.cookie,
+              sClient.headers,
+            ),
+            created.id,
+          )
+        ).status,
+      ).toBe(403);
+      expect(
+        (
+          await api.deployStatus(
+            req(
+              `/api/escrow/${created.id}/deploy-status`,
+              "GET",
+              sStranger.cookie,
+              sStranger.headers,
+            ),
+            created.id,
+          )
+        ).status,
+      ).toBe(403);
+
+      // Creator gets deployStatus + prepares + submits step 1
+      const statusRes = await api.deployStatus(
+        req(
+          `/api/escrow/${created.id}/deploy-status`,
+          "GET",
+          sCreator.cookie,
+          sCreator.headers,
+        ),
+        created.id,
+      );
+      expect(statusRes.status).toBe(200);
+      const statusBody = await statusRes.json();
+      expect(statusBody.defaultFeeAddress).toBe(feeAddr);
+      expect(statusBody.steps.deploy_escrow).toBe(false);
+
+      const prepRes = await api.prepareDeploy(
+        req(
+          `/api/escrow/${created.id}/prepare-deploy`,
+          "POST",
+          sCreator.cookie,
+          sCreator.headers,
+          { step: "deploy_escrow", feeAddress: feeAddr },
+        ),
+        created.id,
+      );
+      expect(prepRes.status).toBe(200);
+      const prepBody = await prepRes.json();
+      const signedXdr = creator.sign(prepBody.xdr);
+
+      rpc.sendTransaction.mockResolvedValueOnce({
+        status: "PENDING",
+        hash: "9".repeat(64),
+      });
+      rpc.pollTransaction.mockResolvedValueOnce({
+        status: "SUCCESS",
+        ledger: 6_360_100,
+      });
+      const subRes = await api.submitDeploy(
+        req(
+          `/api/escrow/${created.id}/submit-deploy`,
+          "POST",
+          sCreator.cookie,
+          sCreator.headers,
+          { step: "deploy_escrow", signedXdr },
+        ),
+        created.id,
+      );
+      expect(subRes.status).toBe(200);
+      expect(await subRes.json()).toMatchObject({
+        status: "confirmed",
+        ledger: 6_360_100,
+      });
+    });
   },
 );

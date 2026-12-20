@@ -10,9 +10,11 @@ import {
   Address,
   Contract,
   Networks,
+  Operation,
   StrKey,
   Transaction,
   TransactionBuilder,
+  hash,
   nativeToScVal,
   rpc,
   scValToNative,
@@ -966,4 +968,565 @@ export async function submitEscrowEnvelope(
     };
   }
   return { status: "pending", txHash: send.hash };
+}
+
+export type EscrowDeployStep =
+  | "deploy_escrow"
+  | "deploy_release"
+  | "deploy_resolution"
+  | "initialize_escrow";
+
+export type EscrowDeployProgress = {
+  escrowContractId: string;
+  releaseRouteId: string;
+  resolutionRouteId: string;
+  steps: Record<EscrowDeployStep, boolean>;
+  defaultFeeAddress?: string;
+};
+
+export type PreparedEscrowDeploy = {
+  step: EscrowDeployStep;
+  xdr: string;
+  txHash: string;
+  networkFeeStroops: string;
+  novoFeeStroops: "0";
+  escrowContractId: string;
+  releaseRouteId: string;
+  resolutionRouteId: string;
+};
+
+function saltFor(agreementId: string, suffix: string): Buffer {
+  return Buffer.from(
+    hash(Buffer.from(`novo:escrow:v1:${agreementId}:${suffix}`, "utf8")),
+  );
+}
+
+function deriveContractId(deployer: string, salt: Buffer): string {
+  const preimage = xdr.HashIdPreimage.envelopeTypeContractId(
+    new xdr.HashIdPreimageContractId({
+      networkId: hash(Buffer.from(TESTNET_ESCROW_PINS.network)),
+      contractIdPreimage: xdr.ContractIdPreimage.contractIdPreimageFromAddress(
+        new xdr.ContractIdPreimageFromAddress({
+          address: new Address(deployer).toScAddress(),
+          salt,
+        }),
+      ),
+    }),
+  );
+  return StrKey.encodeContract(hash(preimage.toXDR()));
+}
+
+export function deriveEscrowDeploymentIds(
+  agreementId: string,
+  creatorAddress: string,
+) {
+  if (!StrKey.isValidEd25519PublicKey(creatorAddress)) {
+    throw new ProtectedEscrowError(
+      "INVALID_TERMS",
+      "Creator address must be a valid Stellar public key (G…)",
+    );
+  }
+  const salts = {
+    escrow: saltFor(agreementId, "escrow"),
+    release: saltFor(agreementId, "release"),
+    resolution: saltFor(agreementId, "resolution"),
+  };
+  return {
+    escrowContractId: deriveContractId(creatorAddress, salts.escrow),
+    releaseRouteId: deriveContractId(creatorAddress, salts.release),
+    resolutionRouteId: deriveContractId(creatorAddress, salts.resolution),
+    salts,
+  };
+}
+
+function makeDeploySplitsScVal(
+  milestones: { recipients?: { address: string; bps: number }[] }[],
+): xdr.ScVal {
+  return xdr.ScVal.scvVec(
+    milestones.map((ms) =>
+      xdr.ScVal.scvMap([
+        new xdr.ScMapEntry({
+          key: nativeToScVal("recipients", { type: "symbol" }),
+          val: xdr.ScVal.scvVec(
+            (ms.recipients ?? []).map((r) =>
+              xdr.ScVal.scvVec([
+                new Address(r.address).toScVal(),
+                nativeToScVal(r.bps, { type: "u32" }),
+              ]),
+            ),
+          ),
+        }),
+      ]),
+    ),
+  );
+}
+
+function buildEscrowPropertiesScVal(input: {
+  agreementId: string;
+  title: string;
+  creatorAddress: string;
+  clientAddress: string;
+  releaseRouteId: string;
+  resolutionRouteId: string;
+  milestones: { title: string; amount: string }[];
+}): xdr.ScVal {
+  const milestonesVal = xdr.ScVal.scvVec(
+    input.milestones.map((ms) =>
+      xdr.ScVal.scvMap([
+        new xdr.ScMapEntry({
+          key: nativeToScVal("amount", { type: "symbol" }),
+          val: nativeToScVal(BigInt(ms.amount), { type: "i128" }),
+        }),
+        new xdr.ScMapEntry({
+          key: nativeToScVal("approvals", { type: "symbol" }),
+          val: xdr.ScVal.scvMap([
+            new xdr.ScMapEntry({
+              key: nativeToScVal("approval_count", { type: "symbol" }),
+              val: nativeToScVal(0, { type: "u32" }),
+            }),
+            new xdr.ScMapEntry({
+              key: nativeToScVal("approved_by", { type: "symbol" }),
+              val: xdr.ScVal.scvVec([]),
+            }),
+            new xdr.ScMapEntry({
+              key: nativeToScVal("target", { type: "symbol" }),
+              val: nativeToScVal(1, { type: "u32" }),
+            }),
+          ]),
+        }),
+        new xdr.ScMapEntry({
+          key: nativeToScVal("description", { type: "symbol" }),
+          val: nativeToScVal(ms.title, { type: "string" }),
+        }),
+        new xdr.ScMapEntry({
+          key: nativeToScVal("dispute", { type: "symbol" }),
+          val: xdr.ScVal.scvMap([
+            new xdr.ScMapEntry({
+              key: nativeToScVal("is_disputed", { type: "symbol" }),
+              val: xdr.ScVal.scvBool(false),
+            }),
+            new xdr.ScMapEntry({
+              key: nativeToScVal("reason", { type: "symbol" }),
+              val: nativeToScVal("", { type: "string" }),
+            }),
+            new xdr.ScMapEntry({
+              key: nativeToScVal("resolved", { type: "symbol" }),
+              val: xdr.ScVal.scvBool(false),
+            }),
+          ]),
+        }),
+        new xdr.ScMapEntry({
+          key: nativeToScVal("evidence", { type: "symbol" }),
+          val: nativeToScVal("", { type: "string" }),
+        }),
+        new xdr.ScMapEntry({
+          key: nativeToScVal("receiver", { type: "symbol" }),
+          val: new Address(input.releaseRouteId).toScVal(),
+        }),
+        new xdr.ScMapEntry({
+          key: nativeToScVal("released", { type: "symbol" }),
+          val: xdr.ScVal.scvBool(false),
+        }),
+        new xdr.ScMapEntry({
+          key: nativeToScVal("status", { type: "symbol" }),
+          val: nativeToScVal("Pending", { type: "string" }),
+        }),
+      ]),
+    ),
+  );
+
+  const rolesVal = xdr.ScVal.scvMap([
+    new xdr.ScMapEntry({
+      key: nativeToScVal("admin", { type: "symbol" }),
+      val: new Address(input.creatorAddress).toScVal(),
+    }),
+    new xdr.ScMapEntry({
+      key: nativeToScVal("approvers", { type: "symbol" }),
+      val: xdr.ScVal.scvVec([new Address(input.clientAddress).toScVal()]),
+    }),
+    new xdr.ScMapEntry({
+      key: nativeToScVal("dispute_resolvers", { type: "symbol" }),
+      val: xdr.ScVal.scvVec([new Address(input.resolutionRouteId).toScVal()]),
+    }),
+    new xdr.ScMapEntry({
+      key: nativeToScVal("observers", { type: "symbol" }),
+      val: xdr.ScVal.scvVec([]),
+    }),
+    new xdr.ScMapEntry({
+      key: nativeToScVal("platform", { type: "symbol" }),
+      val: new Address(input.creatorAddress).toScVal(),
+    }),
+    new xdr.ScMapEntry({
+      key: nativeToScVal("release_signers", { type: "symbol" }),
+      val: xdr.ScVal.scvVec([new Address(input.releaseRouteId).toScVal()]),
+    }),
+    new xdr.ScMapEntry({
+      key: nativeToScVal("service_providers", { type: "symbol" }),
+      val: xdr.ScVal.scvVec([new Address(input.creatorAddress).toScVal()]),
+    }),
+  ]);
+
+  return xdr.ScVal.scvMap([
+    new xdr.ScMapEntry({
+      key: nativeToScVal("description", { type: "symbol" }),
+      val: nativeToScVal("Novo protected escrow", { type: "string" }),
+    }),
+    new xdr.ScMapEntry({
+      key: nativeToScVal("engagement_id", { type: "symbol" }),
+      val: nativeToScVal(input.agreementId, { type: "string" }),
+    }),
+    new xdr.ScMapEntry({
+      key: nativeToScVal("milestones", { type: "symbol" }),
+      val: milestonesVal,
+    }),
+    new xdr.ScMapEntry({
+      key: nativeToScVal("platform_fee", { type: "symbol" }),
+      val: nativeToScVal(0, { type: "u32" }),
+    }),
+    new xdr.ScMapEntry({
+      key: nativeToScVal("receiver_memo", { type: "symbol" }),
+      val: nativeToScVal(0, { type: "u32" }),
+    }),
+    new xdr.ScMapEntry({
+      key: nativeToScVal("roles", { type: "symbol" }),
+      val: rolesVal,
+    }),
+    new xdr.ScMapEntry({
+      key: nativeToScVal("title", { type: "symbol" }),
+      val: nativeToScVal(input.title, { type: "string" }),
+    }),
+    new xdr.ScMapEntry({
+      key: nativeToScVal("trustline", { type: "symbol" }),
+      val: xdr.ScVal.scvMap([
+        new xdr.ScMapEntry({
+          key: nativeToScVal("address", { type: "symbol" }),
+          val: new Address(TESTNET_ESCROW_PINS.usdcSac).toScVal(),
+        }),
+      ]),
+    }),
+  ]);
+}
+
+function pinnedWasmForDeployStep(
+  step: Exclude<EscrowDeployStep, "initialize_escrow">,
+): string {
+  switch (step) {
+    case "deploy_escrow":
+      return TESTNET_ESCROW_PINS.trustlessWorkV2Wasm;
+    case "deploy_release":
+      return TESTNET_ESCROW_PINS.releaseRouteWasm;
+    case "deploy_resolution":
+      return TESTNET_ESCROW_PINS.resolutionRouteWasm;
+  }
+}
+
+export async function inspectDeployProgress(
+  server: Pick<EscrowRpc, "getNetwork" | "getLedgerEntries">,
+  agreement: EscrowAgreementView,
+  defaultFeeAddress?: string,
+): Promise<EscrowDeployProgress> {
+  if (!agreement.creatorAddress) {
+    throw new ProtectedEscrowError(
+      "INVALID_TERMS",
+      "Agreement creator missing",
+    );
+  }
+  const { passphrase } = await server.getNetwork();
+  if (passphrase !== TESTNET_ESCROW_PINS.network) {
+    throw new ProtectedEscrowError("PIN_MISMATCH", "Wrong Stellar network");
+  }
+  const derived = deriveEscrowDeploymentIds(
+    agreement.id,
+    agreement.creatorAddress,
+  );
+  const escrowKey = xdr.LedgerKey.contractData(
+    new xdr.LedgerKeyContractData({
+      contract: new Contract(derived.escrowContractId).address().toScAddress(),
+      key: xdr.ScVal.scvVec([nativeToScVal("Escrow", { type: "symbol" })]),
+      durability: xdr.ContractDataDurability.persistent,
+    }),
+  );
+  const res = await server.getLedgerEntries(
+    new Contract(derived.escrowContractId).getFootprint(),
+    new Contract(derived.releaseRouteId).getFootprint(),
+    new Contract(derived.resolutionRouteId).getFootprint(),
+    escrowKey,
+  );
+  const escrowInst = readInstance(res.entries, derived.escrowContractId);
+  const releaseInst = readInstance(res.entries, derived.releaseRouteId);
+  const resolutionInst = readInstance(res.entries, derived.resolutionRouteId);
+  const escrowKeyXdr = escrowKey.toXDR("base64");
+  const initialized = res.entries.some(
+    (e) =>
+      e.key.toXDR("base64") === escrowKeyXdr && e.val.type === "contractData",
+  );
+  const out: EscrowDeployProgress = {
+    escrowContractId: derived.escrowContractId,
+    releaseRouteId: derived.releaseRouteId,
+    resolutionRouteId: derived.resolutionRouteId,
+    steps: {
+      deploy_escrow:
+        Boolean(escrowInst) &&
+        readWasmHash(escrowInst!) === TESTNET_ESCROW_PINS.trustlessWorkV2Wasm,
+      deploy_release:
+        Boolean(releaseInst) &&
+        readWasmHash(releaseInst!) === TESTNET_ESCROW_PINS.releaseRouteWasm,
+      deploy_resolution:
+        Boolean(resolutionInst) &&
+        readWasmHash(resolutionInst!) ===
+          TESTNET_ESCROW_PINS.resolutionRouteWasm,
+      initialize_escrow: initialized,
+    },
+  };
+  if (defaultFeeAddress && StrKey.isValidEd25519PublicKey(defaultFeeAddress)) {
+    out.defaultFeeAddress = defaultFeeAddress;
+  }
+  return out;
+}
+
+export async function prepareEscrowDeployStep(
+  server: EscrowRpc,
+  agreement: EscrowAgreementView,
+  input: { actor: string; step: EscrowDeployStep; feeAddress: string },
+): Promise<PreparedEscrowDeploy> {
+  if (agreement.status !== "accepted") {
+    throw new ProtectedEscrowError(
+      "INVALID_TERMS",
+      "Agreement must be accepted before deployment",
+    );
+  }
+  if (!agreement.creatorAddress || input.actor !== agreement.creatorAddress) {
+    throw new ProtectedEscrowError(
+      "ROLE_MISMATCH",
+      "Only the agreement creator may deploy escrow contracts",
+    );
+  }
+  if (!agreement.clientAddress || !agreement.resolverAddress) {
+    throw new ProtectedEscrowError("INVALID_TERMS", "Agreement roles missing");
+  }
+  const feeAddress = input.feeAddress.trim();
+  if (!StrKey.isValidEd25519PublicKey(feeAddress)) {
+    throw new ProtectedEscrowError(
+      "INVALID_TERMS",
+      "Trustless Work fee address must be a valid Stellar public key (G…)",
+    );
+  }
+  const forbidden = new Set<string>([
+    agreement.creatorAddress,
+    agreement.clientAddress,
+    agreement.resolverAddress,
+    TESTNET_ESCROW_PINS.usdcSac,
+  ]);
+  for (const ms of agreement.milestones) {
+    for (const r of ms.recipients ?? []) {
+      forbidden.add(r.address);
+    }
+  }
+  if (forbidden.has(feeAddress)) {
+    throw new ProtectedEscrowError(
+      "INVALID_TERMS",
+      "Fee address must be distinct from creator, client, resolver, asset, and payout recipients",
+    );
+  }
+  const { passphrase } = await server.getNetwork();
+  if (passphrase !== TESTNET_ESCROW_PINS.network) {
+    throw new ProtectedEscrowError("PIN_MISMATCH", "Wrong Stellar network");
+  }
+
+  const derived = deriveEscrowDeploymentIds(agreement.id, input.actor);
+  let op: xdr.Operation;
+  switch (input.step) {
+    case "deploy_escrow": {
+      const wasmBytes = Buffer.from(
+        TESTNET_ESCROW_PINS.trustlessWorkV2Wasm,
+        "hex",
+      );
+      op = Operation.createCustomContract({
+        address: new Address(input.actor),
+        wasmHash: wasmBytes,
+        salt: derived.salts.escrow,
+        constructorArgs: [
+          new Address(input.actor).toScVal(),
+          xdr.ScVal.scvBytes(wasmBytes),
+        ],
+      });
+      break;
+    }
+    case "deploy_release": {
+      op = Operation.createCustomContract({
+        address: new Address(input.actor),
+        wasmHash: Buffer.from(TESTNET_ESCROW_PINS.releaseRouteWasm, "hex"),
+        salt: derived.salts.release,
+        constructorArgs: [
+          new Address(derived.escrowContractId).toScVal(),
+          new Address(TESTNET_ESCROW_PINS.usdcSac).toScVal(),
+          new Address(feeAddress).toScVal(),
+          new Address(agreement.clientAddress).toScVal(),
+          makeDeploySplitsScVal(agreement.milestones),
+        ],
+      });
+      break;
+    }
+    case "deploy_resolution": {
+      op = Operation.createCustomContract({
+        address: new Address(input.actor),
+        wasmHash: Buffer.from(TESTNET_ESCROW_PINS.resolutionRouteWasm, "hex"),
+        salt: derived.salts.resolution,
+        constructorArgs: [
+          new Address(derived.escrowContractId).toScVal(),
+          new Address(TESTNET_ESCROW_PINS.usdcSac).toScVal(),
+          new Address(feeAddress).toScVal(),
+          new Address(agreement.clientAddress).toScVal(),
+          new Address(agreement.resolverAddress).toScVal(),
+          makeDeploySplitsScVal(agreement.milestones),
+        ],
+      });
+      break;
+    }
+    case "initialize_escrow": {
+      op = new Contract(derived.escrowContractId).call(
+        "initialize_escrow",
+        buildEscrowPropertiesScVal({
+          agreementId: agreement.id,
+          title: agreement.title,
+          creatorAddress: input.actor,
+          clientAddress: agreement.clientAddress,
+          releaseRouteId: derived.releaseRouteId,
+          resolutionRouteId: derived.resolutionRouteId,
+          milestones: agreement.milestones.map((ms) => ({
+            title: ms.title,
+            amount: ms.amount,
+          })),
+        }),
+      );
+      break;
+    }
+  }
+
+  const account = await server.getAccount(input.actor);
+  const tx = new TransactionBuilder(account, {
+    fee: "100",
+    networkPassphrase: TESTNET_ESCROW_PINS.network,
+  })
+    .addOperation(op)
+    .setTimeout(300)
+    .build();
+  const sim = await server.simulateTransaction(tx);
+  if (rpc.Api.isSimulationError(sim)) {
+    throw new ProtectedEscrowError(
+      "SIMULATION_FAILED",
+      `Deployment simulation failed: ${sim.error}`,
+    );
+  }
+  const assembled = rpc.assembleTransaction(tx, sim).build();
+  return {
+    step: input.step,
+    xdr: assembled.toXDR(),
+    txHash: bytesToHex(assembled.hash()),
+    networkFeeStroops: assembled.fee,
+    novoFeeStroops: "0",
+    escrowContractId: derived.escrowContractId,
+    releaseRouteId: derived.releaseRouteId,
+    resolutionRouteId: derived.resolutionRouteId,
+  };
+}
+
+export function verifySignedDeployEnvelope(
+  signedXdr: string,
+  expected: { actor: string; step: EscrowDeployStep; agreementId: string },
+): string {
+  let tx: Transaction;
+  try {
+    tx = new Transaction(signedXdr, TESTNET_ESCROW_PINS.network);
+  } catch {
+    throw new ProtectedEscrowError(
+      "ENVELOPE_MISMATCH",
+      "Invalid signed transaction envelope",
+    );
+  }
+  if (tx.source !== expected.actor) {
+    throw new ProtectedEscrowError(
+      "ENVELOPE_MISMATCH",
+      "Transaction source does not match authenticated creator",
+    );
+  }
+  if (tx.operations.length !== 1) {
+    throw new ProtectedEscrowError(
+      "ENVELOPE_MISMATCH",
+      "Expected a single deployment operation",
+    );
+  }
+  const op = tx.operations[0];
+  if (!op || op.type !== "invokeHostFunction") {
+    throw new ProtectedEscrowError(
+      "ENVELOPE_MISMATCH",
+      "Expected a Soroban host function operation",
+    );
+  }
+  const derived = deriveEscrowDeploymentIds(
+    expected.agreementId,
+    expected.actor,
+  );
+  if (expected.step === "initialize_escrow") {
+    if (op.func.type !== "hostFunctionTypeInvokeContract") {
+      throw new ProtectedEscrowError(
+        "ENVELOPE_MISMATCH",
+        "Expected initialize_escrow invocation",
+      );
+    }
+    const invoke = op.func.invokeContract;
+    const target = Address.fromScAddress(invoke.contractAddress).toString();
+    if (
+      target !== derived.escrowContractId ||
+      decodeXdrString(invoke.functionName) !== "initialize_escrow"
+    ) {
+      throw new ProtectedEscrowError(
+        "ENVELOPE_MISMATCH",
+        "Unexpected contract or function for initialize_escrow",
+      );
+    }
+    return bytesToHex(tx.hash());
+  }
+
+  if (op.func.type !== "hostFunctionTypeCreateContractV2") {
+    throw new ProtectedEscrowError(
+      "ENVELOPE_MISMATCH",
+      "Expected contract deployment operation",
+    );
+  }
+  const create = op.func.createContractV2;
+  if (create.contractIdPreimage.type !== "contractIdPreimageFromAddress") {
+    throw new ProtectedEscrowError(
+      "ENVELOPE_MISMATCH",
+      "Unexpected contract ID preimage",
+    );
+  }
+  const fromAddr = create.contractIdPreimage.fromAddress;
+  const deployer = Address.fromScAddress(fromAddr.address).toString();
+  const expectedSalt =
+    expected.step === "deploy_escrow"
+      ? derived.salts.escrow
+      : expected.step === "deploy_release"
+        ? derived.salts.release
+        : derived.salts.resolution;
+  if (
+    deployer !== expected.actor ||
+    bytesToHex(fromAddr.salt.value) !== bytesToHex(expectedSalt)
+  ) {
+    throw new ProtectedEscrowError(
+      "ENVELOPE_MISMATCH",
+      "Deployment address or salt does not match agreement",
+    );
+  }
+  if (
+    create.executable.type !== "contractExecutableWasm" ||
+    bytesToHex(create.executable.wasmHash.value) !==
+      pinnedWasmForDeployStep(expected.step)
+  ) {
+    throw new ProtectedEscrowError(
+      "ENVELOPE_MISMATCH",
+      "Deployment WASM hash does not match pinned Testnet artifact",
+    );
+  }
+  return bytesToHex(tx.hash());
 }

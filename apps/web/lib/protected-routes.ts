@@ -11,9 +11,12 @@ import {
   ProtectedEscrowError,
   TESTNET_ESCROW_PINS,
   expectedTargetForAction,
+  inspectDeployProgress,
   prepareEscrowAction,
+  prepareEscrowDeployStep,
   submitEscrowEnvelope,
   verifyAgreementContracts,
+  verifySignedDeployEnvelope,
   verifySignedEscrowEnvelope,
   type EscrowPrepareActionInput,
   type EscrowRpc,
@@ -155,6 +158,27 @@ const prepareActionSchema = z.discriminatedUnion("action", [
     .strict(),
 ]);
 
+const deployStepSchema = z.enum([
+  "deploy_escrow",
+  "deploy_release",
+  "deploy_resolution",
+  "initialize_escrow",
+]);
+
+const prepareDeploySchema = z
+  .object({
+    step: deployStepSchema,
+    feeAddress: z.string().regex(/^G[A-Z2-7]{55}$/),
+  })
+  .strict();
+
+const submitDeploySchema = z
+  .object({
+    step: deployStepSchema,
+    signedXdr: z.string().min(1).max(32768),
+  })
+  .strict();
+
 const submitActionSchema = z
   .object({
     action: z.enum([
@@ -204,6 +228,7 @@ export function protectedEscrowRoutes(deps: {
   auth: ReturnType<typeof createIdentity>;
   rpc: EscrowRpc;
   escrow: ProtectedEscrowStore;
+  defaultFeeAddress?: string;
   nowSec?: () => bigint;
 }) {
   const { network, usdcSac, feeBps } = TESTNET_ESCROW_PINS;
@@ -390,6 +415,74 @@ export function protectedEscrowRoutes(deps: {
         termsHash: parsed.termsHash.toLowerCase(),
       });
       return json({ accepted: true, agreementId: rawId });
+    }),
+
+    deployStatus: guard(async (_req, session, rawId: string) => {
+      const view = await requireAgreement(rawId, session);
+      if (view instanceof NextResponse) return view;
+      if (view.role !== "creator") {
+        return json({ error: "Only creator may inspect deployment" }, 403);
+      }
+      if (view.status !== "accepted") {
+        return json(
+          { error: "Agreement must be accepted before deployment" },
+          400,
+        );
+      }
+      const progress = await inspectDeployProgress(
+        deps.rpc,
+        view,
+        deps.defaultFeeAddress,
+      );
+      return json(progress);
+    }),
+
+    prepareDeploy: guard(async (req, session, rawId: string) => {
+      const view = await requireAgreement(rawId, session);
+      if (view instanceof NextResponse) return view;
+      if (view.role !== "creator") {
+        return json({ error: "Only creator may deploy contracts" }, 403);
+      }
+      const parsed = prepareDeploySchema.parse(await req.json());
+      const prepared = await prepareEscrowDeployStep(deps.rpc, view, {
+        actor: session.account,
+        step: parsed.step,
+        feeAddress: parsed.feeAddress,
+      });
+      return json(prepared);
+    }),
+
+    submitDeploy: guard(async (req, session, rawId: string) => {
+      const view = await requireAgreement(rawId, session);
+      if (view instanceof NextResponse) return view;
+      if (view.role !== "creator") {
+        return json({ error: "Only creator may submit deployment" }, 403);
+      }
+      const parsed = submitDeploySchema.parse(await req.json());
+      verifySignedDeployEnvelope(parsed.signedXdr, {
+        actor: session.account,
+        step: parsed.step,
+        agreementId: rawId,
+      });
+      const submitted = await submitEscrowEnvelope(deps.rpc, parsed.signedXdr);
+      if (submitted.status === "pending") {
+        return json({ status: "pending", txHash: submitted.txHash }, 202);
+      }
+      if (submitted.status === "failed") {
+        return json(
+          {
+            status: "failed",
+            txHash: submitted.txHash,
+            error: submitted.error,
+          },
+          422,
+        );
+      }
+      return json({
+        status: "confirmed",
+        txHash: submitted.txHash,
+        ledger: submitted.ledger,
+      });
     }),
 
     bind: guard(async (req, session, rawId: string) => {
