@@ -1,7 +1,7 @@
 import { afterAll, beforeAll } from "vitest";
 import { readFile } from "node:fs/promises";
 import postgres from "postgres";
-import { workspaceStore } from "../src/index";
+import { directCheckoutStore, workspaceStore } from "../src/index";
 
 export function testStore() {
   const password = process.env.NOVO_LOCAL_DB_PASSWORD;
@@ -30,6 +30,11 @@ export function testStore() {
       "utf8",
     );
     await pg.unsafe(ddl);
+    const directDdl = await readFile(
+      new URL("../sql/002_direct_checkout.sql", import.meta.url),
+      "utf8",
+    );
+    await pg.unsafe(directDdl);
   });
   afterAll(async () => {
     await pg.end();
@@ -37,5 +42,5 @@ export function testStore() {
     await admin.end();
   });
 
-  return { store: workspaceStore(pg), pg };
+  return { store: workspaceStore(pg), direct: directCheckoutStore(pg), pg };
 }

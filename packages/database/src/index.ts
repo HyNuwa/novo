@@ -3,6 +3,18 @@ import { sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/postgres-js";
 import postgres, { type Sql } from "postgres";
 
+export {
+  directCheckoutStore,
+  localDirectCheckoutStore,
+  type DirectCheckoutStore,
+  type OwnerLinkRecord,
+  type PaymentAttemptRecord,
+  type PaymentAttemptStatus,
+  type PublicLinkMetadata,
+  type RecordPendingAttemptInput,
+  type SaveLinkMetadataInput,
+} from "./direct";
+
 export function localWorkspaceStore(password: string, schema = "public") {
   if (!/^[a-z][a-z0-9_]{0,62}$/.test(schema))
     throw new Error("Invalid workspace schema");
