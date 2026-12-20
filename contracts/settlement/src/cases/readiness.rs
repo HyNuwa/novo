@@ -104,6 +104,48 @@ fn missing_trustline_rolls_back_then_same_link_can_settle() {
     assert_eq!(c.balances(), [0, 315, 135, 0]);
 }
 
+#[test]
+fn discounted_team_payment_settles_once_at_seven_decimals() {
+    rehearse_payment(9_000_000_000, 5_000_000_000, 4_500_000_000, 3_150_000_000, 1_350_000_000);
+}
+
+#[test]
+fn faucet_budget_covers_a_second_attempt_but_not_a_second_settlement() {
+    rehearse_payment(200_000_000, 100_000_000, 90_000_000, 63_000_000, 27_000_000);
+}
+
+fn rehearse_payment(funds: i128, base: i128, price: i128, creator: i128, collaborator: i128) {
+    let mut c = candidate();
+    let asset = token::StellarAssetClient::new(&c.env, &c.terms.asset);
+    c.payer = classic(&c.env);
+    c.a = classic(&c.env);
+    c.b = classic(&c.env);
+    for account in [&c.payer, &c.a, &c.b] {
+        asset.trust(account);
+    }
+    c.terms.creator = c.a.clone();
+    c.terms.recipients = vec![&c.env, (c.a.clone(), 7000), (c.b.clone(), 3000)];
+    c.terms.base = base;
+    c.terms.early = Discount::Early(price, 100);
+    // Keep enough for a second payment so insufficient funds cannot mask replay.
+    assert!(funds - price >= price);
+    c.fund(funds);
+    let client = c.client();
+    let id = client.publish(&c.terms);
+    assert_eq!(client.link(&id).state, State::Open);
+    c.env.ledger().set_timestamp(99);
+    let receipt = client.pay(&id, &c.payer, &price);
+    assert_eq!(receipt.payer, c.payer);
+    assert_eq!((receipt.price, receipt.at), (price, 99));
+    assert_eq!(receipt.credits, vec![&c.env, creator, collaborator]);
+    let expected = [funds - price, creator, collaborator, 0];
+    assert_eq!(c.balances(), expected);
+    assert_eq!(client.link(&id).state, State::Paid(receipt.clone()));
+    assert_eq!(client.try_pay(&id, &c.payer, &price), Err(Ok(Error::Closed)));
+    assert_eq!(client.link(&id).state, State::Paid(receipt));
+    assert_eq!(c.balances(), expected);
+}
+
 fn measure(env: &Env, count: u32, action: &str) {
     let r = env.cost_estimate().resources();
     std::println!(

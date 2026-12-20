@@ -1,6 +1,19 @@
 # Novo direct settlement · Testnet candidate
 
-**Prepared locally, not deployed.** This is a candidate record, not an authorization to sign. There is no verified Novo contract ID yet. Do not load these values as an active checkout deployment.
+**Instance verified on Testnet; checkout disabled.** This record is not an authorization to sign or publish links.
+
+## Testnet installation · 2026-12-20 UTC
+
+- Source commit `5b89ac8`. Upload transaction `c479f563775934e933c946e01815be7327b329bcab5db023b69ce41dc6f48c4a` succeeded at ledger 6341716. The returned envelope matched the transaction hash, dedicated test source and single operation.
+- Signed fee ceiling: 73,610,760 stroops (73,610,660 resource estimate plus 100 inclusion). Actual fee: 64,007,967 stroops. No Novo fee.
+- The code entry at the SHA-256 below matched all 10,017 local bytes. Observed live-until ledger: 6462675. Recheck before separately simulating instance creation. The upload did not call the constructor.
+
+## Testnet instance · 2026-12-20 UTC
+
+- Contract ID: `CBJ33LM3DCYJHM5ECKZWGTQTLNSPTSNOLE63W2JGFQUCCYI7L5PRK4BV`.
+- Creation transaction `d058d4a74c9ef44476e4155b569a0be9e91c9faf52701012a4648de812848680` succeeded at ledger 6341786. The returned envelope matched the signed single creation operation. The public deployer is the transaction source. Salt: SHA-256 of the UTF-8 string `novo:direct:testnet:v1:` followed by the lowercase Wasm digest in hex.
+- Signed ceiling: 183,416 stroops (183,316 resources plus 100 inclusion). Charged: 155,793 stroops. No Novo fee.
+- At ledger 6341789 the instance executable matched the pinned Wasm digest, storage held the constructor's Testnet USDC SAC and LastId 0, and an unsigned simulation of `version()` returned 1. Instance live-until ledger: 6462745. These checks do not establish payment readiness.
 
 ## Local evidence
 
@@ -15,7 +28,7 @@
 | Constructor | `__constructor(asset: Address)` |
 | Entry points | Read: `version`, `link`. Write: `publish`, `pay`, `cancel`. |
 
-Seven native tests and three optimized Wasm readiness tests passed locally. Repeat after any source, lockfile or toolchain change. Reject mismatches; do not silently update the expected hash.
+Seven native tests and five optimized Wasm readiness tests passed locally. Repeat after any source, lockfile or toolchain change. Reject mismatches; do not silently update the expected hash.
 
 ## Intended network and asset
 
@@ -30,7 +43,7 @@ The Stellar CLI and JS SDK independently derived the same SAC address offline. T
 
 ## Readiness evidence · 2026-12-20 UTC
 
-**Hold deployment.** New direct links are capped at 16 destinations. Live simulation and retention ownership remain outstanding. RPC observations below predate this build.
+**Hold public rollout.** The two-recipient Testnet rehearsal succeeded. The 16-destination boundary simulation and automated monitoring remain outstanding. The following RPC baseline predates this build.
 
 - Anonymous read-only RPC: healthy Testnet, protocol 30. Ledger 6341091 returned the pinned SAC with native Stellar asset executable, matching USDC issuer and symbol, seven decimals and live-until ledger 9281229. This is a point-in-time observation, not ongoing availability.
 - Ledger 6341129: transaction limits included 400,000,000 instructions, 41,943,040 memory bytes, 200 disk reads, 200 writes, 132,096 write bytes and 16,384 event bytes. Minimum persistent TTL was 120,960 ledgers. Query fresh settings before signing.
@@ -39,7 +52,7 @@ The Stellar CLI and JS SDK independently derived the same SAC address offline. T
 
 ### Optimized Wasm measurements
 
-Run from the repository root after building the pinned Wasm. With no environment variable these three tests use the native implementation instead.
+Run from the repository root after building the pinned Wasm. With no environment variable these five tests use the native implementation instead.
 
 ```powershell
 pnpm contracts:build
@@ -73,13 +86,27 @@ The capped candidate rejects 17 and 32 destinations at publication without creat
 
 Separate stress probes replacing the sample list with 48 or 64 each published, then hit `Budget, ExceededLimit` in the local host's authorization recording during payment. This does not establish a public network maximum. See [ADR-0002](../../docs/adr/0002-direct-settlement.md) for the pilot decision.
 
+### First payment rehearsal · settled on Testnet
+
+Payment transaction `ce866e9a41fc7914baa30b772f9bbbc98a0f0d428934bd4e7167474477d1a2cf` succeeded at ledger 6342071. The confirmed envelope matched the signed payment. The ceiling was 178,816 stroops (178,716 resources plus 100 inclusion); the network charged 152,829 stroops.
+
+Link 1 returned Paid with the expected payer, timestamp 1797734011 and ordered credits of 6.30 and 2.70 USDC. The payer retained 11 of 20 USDC and the contract held zero. At ledger 6342073 an unsigned simulation of a new payment for 9 USDC returned Closed (contract error 3). The receipt, balances and payer sequence remained unchanged. No retry was broadcast.
+
+Publication transaction `4091ccc98fd04f1a57df0fefc9e9f6fad178df213e7b858d8ced76a3c96ce570` succeeded at ledger 6341999. Signed ceiling: 462,417 stroops; charged: 398,790 stroops. An unsigned read of link 1 returned Open and exactly matched the authorized terms: 10 USDC base, 9 USDC before 2026-12-20 03:27:26 UTC, expiry 2026-12-21 02:27:26 UTC, creator first (70%) and collaborator second (30%). Observed USDC balances: 20, 0, 0 respectively for payer, creator and collaborator. Do not republish; recheck ledger time and state before payment.
+
+The local `discounted_team_payment_settles_once_at_seven_decimals` test uses the pinned Wasm, mocked authorization and a local asset. The payer starts with 900 units so a second debit would be affordable. A second call returns `Closed` without changing balances or the receipt.
+
+1. Use three disposable identities, separate from the deployer: payer, creator (70%) and collaborator (30%). Obtain authorization before creating or funding them. Verify XLM reserves and authorized trustlines with enough capacity for the pinned USDC. XLM alone cannot pay the quote. For the scaled rehearsal, verify 20 spendable test USDC from the Circle faucet; do not substitute a different issuer.
+2. Complete retention and deployment checks before publication. For each write, simulate, disclose fees and obtain separate authorization. Use fresh ledger time and confirm the cutoff and expiry before signing. Publish 100,000,000 base units (10 USDC) with an early price of 90,000,000 (9 USDC) and ordered weights 7,000/3,000. Read the returned ID and verify the open terms.
+3. Snapshot balances. Before cutoff, simulate payment for exactly 9 USDC. Stop on any mismatch or price change. After authorized settlement verify a paid receipt, payer delta −9 (11 remaining), creator +6.30, collaborator +2.70 and zero retained by Novo. Track XLM fees separately.
+4. Simulate a fresh payment on the same ID with the same payer. Require contract error `Closed` (3), unchanged receipt and unchanged balances. Do not broadcast the retry.
+
 ### Retention responsibility
 
-The proposed pilot operator owns recovery; assign a named operator before enabling publication. The worker should check live-until ledgers for code, instance, SAC and retained links daily, alert below half the current minimum persistent TTL and escalate missing entries immediately. No monitor is running yet. Block signing until restored state, ID counter, code and asset are verified. Never recreate missing links or treat network resets as recoverable archival.
+The Novo project owner accepted responsibility for monitoring and recovery during the Testnet pilot, with technical assistance on request. Checks remain manual until the monitor is running. The worker should check live-until ledgers for code, instance, SAC and retained links daily, alert below half the current minimum persistent TTL and escalate missing entries immediately. No monitor is running yet. Block signing until restored state, ID counter, code and asset are verified. Never recreate missing links or treat network resets as recoverable archival.
 
 ## Remaining gates
 
-1. Assign retention responsibilities and simulate the 16-recipient boundary before rollout. Repeat the [roadmap](../../docs/roadmap.md) checks against the resulting artifact.
-2. Recheck RPC and asset evidence before deployment. Stop on any mismatch or missing instance. Do not create a substitute asset.
-3. Use a separately authorized, disposable Testnet deployer, never the login signer or a user's wallet. Obtain explicit permission before funding it or sending any transaction. Simulate installation and creation separately; disclose network and resource fees before signing. No Novo fee. See [ADR-0009](../../docs/adr/0009-fees.md).
-4. After confirmed installation and creation, record the public deployer, transaction references, ledger numbers, constructor argument and resulting Novo contract ID. Verify the instance executable hash, network, constructor evidence and version against this record. Keep checkout disabled until independently verified. Stop on uncertainty; reconcile before retrying.
+1. Simulate the 16-recipient boundary before rollout. Repeat the [roadmap](../../docs/roadmap.md) checks against the resulting artifact.
+2. Recheck RPC, code, instance, version and asset evidence before use. Stop on any mismatch or missing entry. Do not create a substitute asset. Keep checkout disabled pending independent verification.
+3. For any future deployment use a separately authorized, disposable Testnet deployer, never the login signer or a user's wallet. Obtain explicit permission before funding it or sending any transaction. Simulate installation and creation separately; disclose network and resource fees before signing. No Novo fee. See [ADR-0009](../../docs/adr/0009-fees.md). Stop on uncertainty; reconcile before retrying.
