@@ -220,6 +220,9 @@ export function Launch() {
                 <code>{view.session.id}</code>
               </div>
               <div className="nv-muted">Closing this window signs you out.</div>
+              <a className="nv-button" href="/workspace">
+                Open direct links workspace
+              </a>
               <button
                 className="nv-button"
                 data-shape="pixel"

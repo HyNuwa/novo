@@ -20,7 +20,9 @@ import {
   readDirectLink,
   reconcileTransaction,
   submitTransaction,
+  verifySignedCancelEnvelope,
   verifySignedPayEnvelope,
+  verifySignedPublishEnvelope,
 } from "../lib/direct-settlement";
 
 const creator = Keypair.random().publicKey();
@@ -378,6 +380,57 @@ describe("preparePay and verifySignedPayEnvelope", () => {
         payer,
         authorizedPrice: 90_000_000n,
       }),
+    ).toThrow(SettlementError);
+
+    // Publish and cancel envelope verification.
+    const pubTx = new TransactionBuilder(new Account(creator, "1"), {
+      fee: "100",
+      networkPassphrase: Networks.TESTNET,
+    })
+      .addOperation(
+        new Contract(TESTNET_DIRECT_PIN.contractId).call(
+          "publish",
+          xdr.ScVal.scvMap([]),
+        ),
+      )
+      .setTimeout(300)
+      .build();
+    expect(verifySignedPublishEnvelope(pubTx.toXDR(), creator)).toMatch(
+      /^[0-9a-f]{64}$/,
+    );
+    expect(() => verifySignedPublishEnvelope(pubTx.toXDR(), payer)).toThrow(
+      SettlementError,
+    );
+    expect(() => verifySignedPublishEnvelope(wrongTx.toXDR(), creator)).toThrow(
+      SettlementError,
+    );
+
+    const cancelTx = new TransactionBuilder(new Account(creator, "1"), {
+      fee: "100",
+      networkPassphrase: Networks.TESTNET,
+    })
+      .addOperation(
+        new Contract(TESTNET_DIRECT_PIN.contractId).call(
+          "cancel",
+          nativeToScVal(2n, { type: "u64" }),
+        ),
+      )
+      .setTimeout(300)
+      .build();
+    expect(
+      verifySignedCancelEnvelope(cancelTx.toXDR(), { linkId: 2n, creator }),
+    ).toMatch(/^[0-9a-f]{64}$/);
+    expect(() =>
+      verifySignedCancelEnvelope(cancelTx.toXDR(), { linkId: 3n, creator }),
+    ).toThrow(SettlementError);
+    expect(() =>
+      verifySignedCancelEnvelope(cancelTx.toXDR(), {
+        linkId: 2n,
+        creator: payer,
+      }),
+    ).toThrow(SettlementError);
+    expect(() =>
+      verifySignedCancelEnvelope(pubTx.toXDR(), { linkId: 2n, creator }),
     ).toThrow(SettlementError);
   });
 

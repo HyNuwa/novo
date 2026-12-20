@@ -826,6 +826,111 @@ export function verifySignedPayEnvelope(
   return bytesToHex(tx.hash());
 }
 
+export function verifySignedPublishEnvelope(
+  signedXdr: string,
+  expectedCreator: string,
+): string {
+  let tx: unknown;
+  try {
+    tx = TransactionBuilder.fromXDR(signedXdr, TESTNET_DIRECT_PIN.network);
+  } catch {
+    throw new SettlementError("INVALID_TERMS", "Invalid transaction envelope");
+  }
+  if (!(tx instanceof Transaction)) {
+    throw new SettlementError("INVALID_TERMS", "Expected a direct transaction");
+  }
+  if (tx.source !== expectedCreator) {
+    throw new SettlementError("INVALID_TERMS", "Transaction source mismatch");
+  }
+  if (tx.operations.length !== 1) {
+    throw new SettlementError(
+      "INVALID_TERMS",
+      "Expected a single publication operation",
+    );
+  }
+  const op = tx.operations[0];
+  if (
+    !op ||
+    op.type !== "invokeHostFunction" ||
+    op.func.type !== "hostFunctionTypeInvokeContract"
+  ) {
+    throw new SettlementError(
+      "INVALID_TERMS",
+      "Expected a contract invocation",
+    );
+  }
+  const invoke = op.func.invokeContract;
+  const targetContract = Address.fromScAddress(
+    invoke.contractAddress,
+  ).toString();
+  if (targetContract !== TESTNET_DIRECT_PIN.contractId) {
+    throw new SettlementError("INVALID_TERMS", "Unexpected contract address");
+  }
+  if (decodeXdrString(invoke.functionName) !== "publish") {
+    throw new SettlementError("INVALID_TERMS", "Unexpected contract function");
+  }
+  if (invoke.args.length !== 1) {
+    throw new SettlementError("INVALID_TERMS", "Unexpected argument count");
+  }
+  return bytesToHex(tx.hash());
+}
+
+export function verifySignedCancelEnvelope(
+  signedXdr: string,
+  expected: { linkId: bigint; creator: string },
+): string {
+  let tx: unknown;
+  try {
+    tx = TransactionBuilder.fromXDR(signedXdr, TESTNET_DIRECT_PIN.network);
+  } catch {
+    throw new SettlementError("INVALID_TERMS", "Invalid transaction envelope");
+  }
+  if (!(tx instanceof Transaction)) {
+    throw new SettlementError("INVALID_TERMS", "Expected a direct transaction");
+  }
+  if (tx.source !== expected.creator) {
+    throw new SettlementError("INVALID_TERMS", "Transaction source mismatch");
+  }
+  if (tx.operations.length !== 1) {
+    throw new SettlementError(
+      "INVALID_TERMS",
+      "Expected a single cancellation operation",
+    );
+  }
+  const op = tx.operations[0];
+  if (
+    !op ||
+    op.type !== "invokeHostFunction" ||
+    op.func.type !== "hostFunctionTypeInvokeContract"
+  ) {
+    throw new SettlementError(
+      "INVALID_TERMS",
+      "Expected a contract invocation",
+    );
+  }
+  const invoke = op.func.invokeContract;
+  const targetContract = Address.fromScAddress(
+    invoke.contractAddress,
+  ).toString();
+  if (targetContract !== TESTNET_DIRECT_PIN.contractId) {
+    throw new SettlementError("INVALID_TERMS", "Unexpected contract address");
+  }
+  if (decodeXdrString(invoke.functionName) !== "cancel") {
+    throw new SettlementError("INVALID_TERMS", "Unexpected contract function");
+  }
+  if (invoke.args.length !== 1) {
+    throw new SettlementError("INVALID_TERMS", "Unexpected argument count");
+  }
+  const [rawId] = invoke.args;
+  if (!rawId || scValToNative(rawId) !== expected.linkId) {
+    throw new SettlementError(
+      "INVALID_TERMS",
+      "Signed cancellation terms mismatch",
+    );
+  }
+  return bytesToHex(tx.hash());
+}
+
 export async function reconcileTransaction(
   server: SettlementRpc,
   txHash: string,
