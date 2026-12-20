@@ -52,6 +52,14 @@ export {
   type StoredMilestoneStatus,
 } from "./escrow";
 
+export {
+  localSavedTeamsStore,
+  savedTeamsStore,
+  type SavedTeamRecipient,
+  type SavedTeamRecord,
+  type SavedTeamsStore,
+} from "./teams";
+
 export function localWorkspaceStore(password: string, schema = "public") {
   if (!/^[a-z][a-z0-9_]{0,62}$/.test(schema))
     throw new Error("Invalid workspace schema");

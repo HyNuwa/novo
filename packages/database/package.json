@@ -6,7 +6,8 @@
     ".": "./src/index.ts",
     "./direct": "./src/direct.ts",
     "./reconciliation": "./src/reconciliation.ts",
-    "./escrow": "./src/escrow.ts"
+    "./escrow": "./src/escrow.ts",
+    "./teams": "./src/teams.ts"
   },
   "scripts": {
     "generate": "drizzle-kit generate",

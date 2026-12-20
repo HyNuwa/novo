@@ -198,6 +198,74 @@ type MilestoneDraft = {
   criteria: CriterionDraft[];
 };
 
+type SavedTeamRecipientItem = {
+  address: string;
+  bps: number;
+  label?: string;
+};
+
+type SavedTeamItem = {
+  id: string;
+  network: string;
+  name: string;
+  recipients: SavedTeamRecipientItem[];
+  archived: boolean;
+  createdAt: string;
+  updatedAt: string;
+};
+
+function bpsToPercent(bps: number): string {
+  return (bps / 100)
+    .toFixed(2)
+    .replace(/\.00$/, "")
+    .replace(/(\.\d)0$/, "$1");
+}
+
+function validateRecipientDrafts(
+  drafts: RecipientDraft[],
+):
+  | { ok: true; recipients: SavedTeamRecipientItem[] }
+  | { ok: false; error: string } {
+  if (drafts.length < 1 || drafts.length > 16) {
+    return { ok: false, error: "Teams require 1 to 16 destinations." };
+  }
+  const seen = new Set<string>();
+  const out: SavedTeamRecipientItem[] = [];
+  let sum = 0;
+  for (const row of drafts) {
+    const address = row.address.trim();
+    if (!STELLAR_PUB_RE.test(address)) {
+      return {
+        ok: false,
+        error: "Each recipient must be a valid Stellar address (G…).",
+      };
+    }
+    if (seen.has(address)) {
+      return {
+        ok: false,
+        error: "Duplicate recipient addresses are not allowed.",
+      };
+    }
+    const bps = parsePercentBps(row.percent);
+    if (!bps) {
+      return { ok: false, error: "Each share must be between 0.01% and 100%." };
+    }
+    seen.add(address);
+    sum += bps;
+    const item: SavedTeamRecipientItem = { address, bps };
+    const label = row.label.trim();
+    if (label) item.label = label;
+    out.push(item);
+  }
+  if (sum !== 10_000) {
+    return {
+      ok: false,
+      error: `Shares must add up to 100% (currently ${(sum / 100).toFixed(2)}%).`,
+    };
+  }
+  return { ok: true, recipients: out };
+}
+
 const ESCROW_FEE_BPS = 30n;
 const STELLAR_PUB_RE = /^G[A-Z2-7]{55}$/;
 
@@ -235,12 +303,23 @@ export function WorkspaceClient() {
   const attempt = useRef<AbortController | null>(null);
   const pendingAuth = useRef(Promise.resolve());
   const nextRowId = useRef(2);
+  const nextEditRowId = useRef(1);
   const nextMilestoneId = useRef(3);
   const nextCriterionId = useRef(3);
 
   const [auth, setAuth] = useState<AuthState>({ step: "connect" });
   const [links, setLinks] = useState<OwnerLink[]>([]);
   const [loadingLinks, setLoadingLinks] = useState(false);
+  const [teams, setTeams] = useState<SavedTeamItem[]>([]);
+  const [loadingTeams, setLoadingTeams] = useState(false);
+  const [selectedTeamId, setSelectedTeamId] = useState("");
+  const [newTeamName, setNewTeamName] = useState("");
+  const [teamNotice, setTeamNotice] = useState("");
+  const [editingTeamId, setEditingTeamId] = useState<string | null>(null);
+  const [editTeamName, setEditTeamName] = useState("");
+  const [editTeamRecipients, setEditTeamRecipients] = useState<
+    RecipientDraft[]
+  >([]);
   const [activityFilter, setActivityFilter] = useState<ActivityFilter>("all");
   const [activity, setActivity] = useState<ActivityPayload | null>(null);
   const [notifications, setNotifications] =
@@ -329,6 +408,13 @@ export function WorkspaceClient() {
     }
     setAuth({ step: "connect", ...(message ? { message } : {}) });
     setLinks([]);
+    setTeams([]);
+    setSelectedTeamId("");
+    setNewTeamName("");
+    setTeamNotice("");
+    setEditingTeamId(null);
+    setEditTeamName("");
+    setEditTeamRecipients([]);
     setActivity(null);
     setNotifications(null);
     setEscrowState({
@@ -523,6 +609,234 @@ export function WorkspaceClient() {
     [endSession],
   );
 
+  const fetchTeams = useCallback(
+    async (wallet: WalletHandle) => {
+      setLoadingTeams(true);
+      try {
+        const response = await fetch("/api/workspace/teams", {
+          cache: "no-store",
+          redirect: "error",
+          headers: {
+            "X-Novo-Account": wallet.identity.account,
+            "X-Novo-Network": wallet.identity.network,
+          },
+        });
+        if (response.status === 401) {
+          endSession("Session expired. Sign in again.");
+          return;
+        }
+        if (!response.ok) return;
+        const data = (await response.json()) as { teams: SavedTeamItem[] };
+        setTeams(data.teams);
+        setSelectedTeamId((prev) =>
+          prev && data.teams.some((t) => t.id === prev)
+            ? prev
+            : (data.teams[0]?.id ?? ""),
+        );
+      } finally {
+        setLoadingTeams(false);
+      }
+    },
+    [endSession],
+  );
+
+  function applySavedTeam(team: SavedTeamItem) {
+    const nextRows = team.recipients.map((r) => ({
+      id: `r${nextRowId.current++}`,
+      address: r.address,
+      label: r.label ?? "",
+      percent: bpsToPercent(r.bps),
+    }));
+    setRecipients(nextRows);
+    setPreparedPublish(null);
+    setCreatedDraft(null);
+    setSelectedTeamId(team.id);
+    setTeamNotice(
+      `Applied team "${team.name}" (${nextRows.length} destinations).`,
+    );
+    setAnnouncement(`Applied saved team ${team.name}.`);
+  }
+
+  async function handleSaveCurrentTeam() {
+    if (auth.step !== "ready") return;
+    const name = newTeamName.trim();
+    if (!name) {
+      setTeamNotice("Enter a team name before saving.");
+      return;
+    }
+    const validated = validateRecipientDrafts(recipients);
+    if (!validated.ok) {
+      setTeamNotice(validated.error);
+      return;
+    }
+    setBusyAction("save-team");
+    setTeamNotice("");
+    try {
+      const response = await fetch("/api/workspace/teams", {
+        method: "POST",
+        cache: "no-store",
+        redirect: "error",
+        headers: {
+          "Content-Type": "application/json",
+          "X-Novo-Account": auth.wallet.identity.account,
+          "X-Novo-Network": auth.wallet.identity.network,
+        },
+        body: JSON.stringify({
+          name,
+          recipients: validated.recipients,
+        }),
+      });
+      if (response.status === 401) {
+        endSession("Session expired. Sign in again.");
+        return;
+      }
+      const body = (await response.json().catch(() => ({}))) as {
+        team?: SavedTeamItem;
+        error?: string;
+      };
+      if (!response.ok || !body.team) {
+        setTeamNotice(body.error ?? "Could not save team.");
+        return;
+      }
+      setNewTeamName("");
+      setSelectedTeamId(body.team.id);
+      setTeamNotice(`Saved team "${body.team.name}".`);
+      setAnnouncement(`Saved team ${body.team.name}.`);
+      await fetchTeams(auth.wallet);
+    } finally {
+      setBusyAction("");
+    }
+  }
+
+  function startEditTeam(team: SavedTeamItem) {
+    const rows = team.recipients.map((r) => ({
+      id: `er${nextEditRowId.current++}`,
+      address: r.address,
+      label: r.label ?? "",
+      percent: bpsToPercent(r.bps),
+    }));
+    setEditingTeamId(team.id);
+    setEditTeamName(team.name);
+    setEditTeamRecipients(rows);
+    setTeamNotice("");
+  }
+
+  function addEditTeamRecipient() {
+    if (editTeamRecipients.length >= 16) return;
+    const id = `er${nextEditRowId.current++}`;
+    setEditTeamRecipients((prev) => [
+      ...prev,
+      { id, address: "", label: "", percent: "" },
+    ]);
+  }
+
+  function updateEditTeamRecipient(id: string, patch: Partial<RecipientDraft>) {
+    setEditTeamRecipients((prev) =>
+      prev.map((row) => (row.id === id ? { ...row, ...patch } : row)),
+    );
+  }
+
+  function removeEditTeamRecipient(id: string) {
+    if (editTeamRecipients.length <= 1) return;
+    setEditTeamRecipients((prev) => prev.filter((row) => row.id !== id));
+  }
+
+  async function handleUpdateTeam(teamId: string) {
+    if (auth.step !== "ready") return;
+    const name = editTeamName.trim();
+    if (!name) {
+      setTeamNotice("Enter a team name before saving changes.");
+      return;
+    }
+    const validated = validateRecipientDrafts(editTeamRecipients);
+    if (!validated.ok) {
+      setTeamNotice(validated.error);
+      return;
+    }
+    setBusyAction(`edit-team-${teamId}`);
+    setTeamNotice("");
+    try {
+      const response = await fetch(
+        `/api/workspace/teams/${encodeURIComponent(teamId)}`,
+        {
+          method: "PATCH",
+          cache: "no-store",
+          redirect: "error",
+          headers: {
+            "Content-Type": "application/json",
+            "X-Novo-Account": auth.wallet.identity.account,
+            "X-Novo-Network": auth.wallet.identity.network,
+          },
+          body: JSON.stringify({
+            name,
+            recipients: validated.recipients,
+          }),
+        },
+      );
+      if (response.status === 401) {
+        endSession("Session expired. Sign in again.");
+        return;
+      }
+      const body = (await response.json().catch(() => ({}))) as {
+        team?: SavedTeamItem;
+        error?: string;
+      };
+      if (!response.ok || !body.team) {
+        setTeamNotice(body.error ?? "Could not update team.");
+        return;
+      }
+      setEditingTeamId(null);
+      setEditTeamName("");
+      setEditTeamRecipients([]);
+      setTeamNotice(`Updated team "${body.team.name}".`);
+      setAnnouncement(`Updated team ${body.team.name}.`);
+      await fetchTeams(auth.wallet);
+    } finally {
+      setBusyAction("");
+    }
+  }
+
+  async function handleArchiveTeam(team: SavedTeamItem) {
+    if (auth.step !== "ready") return;
+    setBusyAction(`archive-team-${team.id}`);
+    setTeamNotice("");
+    try {
+      const response = await fetch(
+        `/api/workspace/teams/${encodeURIComponent(team.id)}`,
+        {
+          method: "DELETE",
+          cache: "no-store",
+          redirect: "error",
+          headers: {
+            "X-Novo-Account": auth.wallet.identity.account,
+            "X-Novo-Network": auth.wallet.identity.network,
+          },
+        },
+      );
+      if (response.status === 401) {
+        endSession("Session expired. Sign in again.");
+        return;
+      }
+      if (!response.ok) {
+        const body = (await response.json().catch(() => ({}))) as {
+          error?: string;
+        };
+        setTeamNotice(body.error ?? "Could not archive team.");
+        return;
+      }
+      if (editingTeamId === team.id) {
+        setEditingTeamId(null);
+      }
+      setTeamNotice(
+        `Archived "${team.name}". Published links and agreements stay unchanged.`,
+      );
+      setAnnouncement(`Archived team ${team.name}.`);
+      await fetchTeams(auth.wallet);
+    } finally {
+      setBusyAction("");
+    }
+  }
+
   async function handleMarkRead(id: string) {
     if (auth.step !== "ready") return;
     const response = await fetch(
@@ -553,6 +867,7 @@ export function WorkspaceClient() {
     if (auth.step !== "ready") return;
     const { wallet, session } = auth;
     void fetchLinks(wallet);
+    void fetchTeams(wallet);
     void fetchActivityAndNotices(wallet, activityFilter);
     void fetchEscrow(wallet);
     let stopped = false;
@@ -579,6 +894,7 @@ export function WorkspaceClient() {
   }, [
     auth,
     fetchLinks,
+    fetchTeams,
     fetchActivityAndNotices,
     fetchEscrow,
     activityFilter,
@@ -2036,6 +2352,39 @@ export function WorkspaceClient() {
 
                 <hr className="ws-rule" />
 
+                {teams.length > 0 && (
+                  <div className="ws-team-bar">
+                    <div className="ws-field-group">
+                      <label htmlFor="ws-saved-team">Reuse saved team</label>
+                      <select
+                        id="ws-saved-team"
+                        className="nv-field"
+                        value={selectedTeamId}
+                        onChange={(e) => setSelectedTeamId(e.target.value)}
+                      >
+                        {teams.map((team) => (
+                          <option key={team.id} value={team.id}>
+                            {team.name} ({team.recipients.length})
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                    <button
+                      className="nv-button"
+                      data-kind="outline"
+                      type="button"
+                      onClick={() => {
+                        const chosen = teams.find(
+                          (t) => t.id === selectedTeamId,
+                        );
+                        if (chosen) applySavedTeam(chosen);
+                      }}
+                    >
+                      Apply team
+                    </button>
+                  </div>
+                )}
+
                 <div className="ws-row">
                   <span className="nv-label">Payout destinations</span>
                   <button
@@ -2048,6 +2397,9 @@ export function WorkspaceClient() {
                     + Add recipient ({recipients.length}/16)
                   </button>
                 </div>
+                <p className="ws-fine">
+                  Destination 1 receives any 1-stroop rounding remainder.
+                </p>
 
                 <div className="ws-stack">
                   {recipients.map((row, idx) => (
@@ -2130,6 +2482,35 @@ export function WorkspaceClient() {
                     </div>
                   ))}
                 </div>
+
+                <div className="ws-team-save">
+                  <div className="ws-field-group">
+                    <label htmlFor="ws-save-team-name">
+                      Save current split as a team
+                    </label>
+                    <input
+                      id="ws-save-team-name"
+                      className="nv-field"
+                      maxLength={80}
+                      placeholder="Studio core (70/30)"
+                      value={newTeamName}
+                      onChange={(e) => setNewTeamName(e.target.value)}
+                    />
+                  </div>
+                  <button
+                    className="nv-button"
+                    data-kind="outline"
+                    type="button"
+                    disabled={!!busyAction}
+                    onClick={() => void handleSaveCurrentTeam()}
+                  >
+                    {busyAction === "save-team"
+                      ? "Saving…"
+                      : "Save split as team"}
+                  </button>
+                </div>
+
+                {teamNotice && <p className="ws-fine">{teamNotice}</p>}
 
                 <hr className="ws-rule" />
 
@@ -2340,6 +2721,216 @@ export function WorkspaceClient() {
               </section>
 
               <div className="ws-stack-col">
+                <section className="ws-panel" data-surface="white">
+                  <div className="ws-row">
+                    <h2 className="nv-title">Saved teams</h2>
+                    <button
+                      className="nv-button"
+                      data-kind="outline"
+                      type="button"
+                      disabled={loadingTeams}
+                      onClick={() => void fetchTeams(auth.wallet)}
+                    >
+                      {loadingTeams ? "Refreshing…" : "Refresh"}
+                    </button>
+                  </div>
+
+                  {teams.length === 0 && !loadingTeams && (
+                    <p className="nv-muted">
+                      No saved teams yet. Save a split from the form to reuse it
+                      across direct and protected quotes.
+                    </p>
+                  )}
+
+                  {teams.length > 0 && (
+                    <div className="ws-stack">
+                      {teams.map((team) => (
+                        <article className="ws-team-card" key={team.id}>
+                          {editingTeamId === team.id ? (
+                            <div className="ws-stack">
+                              <div className="ws-field-group">
+                                <label htmlFor={`edit-team-name-${team.id}`}>
+                                  Team name
+                                </label>
+                                <input
+                                  id={`edit-team-name-${team.id}`}
+                                  className="nv-field"
+                                  maxLength={80}
+                                  value={editTeamName}
+                                  onChange={(e) =>
+                                    setEditTeamName(e.target.value)
+                                  }
+                                />
+                              </div>
+                              {editTeamRecipients.map((row, idx) => (
+                                <div className="ws-recipient" key={row.id}>
+                                  <div className="ws-row">
+                                    <span className="nv-label">
+                                      Destination {idx + 1}
+                                    </span>
+                                    {editTeamRecipients.length > 1 && (
+                                      <button
+                                        className="nv-button"
+                                        data-kind="outline"
+                                        type="button"
+                                        onClick={() =>
+                                          removeEditTeamRecipient(row.id)
+                                        }
+                                      >
+                                        Remove
+                                      </button>
+                                    )}
+                                  </div>
+                                  <div className="ws-field-group">
+                                    <label htmlFor={`edit-addr-${row.id}`}>
+                                      Stellar address
+                                    </label>
+                                    <input
+                                      id={`edit-addr-${row.id}`}
+                                      className="nv-field ws-code"
+                                      value={row.address}
+                                      onChange={(e) =>
+                                        updateEditTeamRecipient(row.id, {
+                                          address: e.target.value,
+                                        })
+                                      }
+                                    />
+                                  </div>
+                                  <div className="ws-recipient-meta">
+                                    <div className="ws-field-group">
+                                      <label htmlFor={`edit-lbl-${row.id}`}>
+                                        Label
+                                      </label>
+                                      <input
+                                        id={`edit-lbl-${row.id}`}
+                                        className="nv-field"
+                                        maxLength={60}
+                                        value={row.label}
+                                        onChange={(e) =>
+                                          updateEditTeamRecipient(row.id, {
+                                            label: e.target.value,
+                                          })
+                                        }
+                                      />
+                                    </div>
+                                    <div className="ws-field-group">
+                                      <label htmlFor={`edit-pct-${row.id}`}>
+                                        Share (%)
+                                      </label>
+                                      <input
+                                        id={`edit-pct-${row.id}`}
+                                        className="nv-field"
+                                        inputMode="decimal"
+                                        value={row.percent}
+                                        onChange={(e) =>
+                                          updateEditTeamRecipient(row.id, {
+                                            percent: e.target.value,
+                                          })
+                                        }
+                                      />
+                                    </div>
+                                  </div>
+                                </div>
+                              ))}
+                              <div className="ws-actions">
+                                <button
+                                  className="nv-button"
+                                  data-kind="outline"
+                                  type="button"
+                                  disabled={editTeamRecipients.length >= 16}
+                                  onClick={addEditTeamRecipient}
+                                >
+                                  + Add recipient
+                                </button>
+                                <button
+                                  className="nv-button"
+                                  type="button"
+                                  disabled={!!busyAction}
+                                  onClick={() => void handleUpdateTeam(team.id)}
+                                >
+                                  {busyAction === `edit-team-${team.id}`
+                                    ? "Saving…"
+                                    : "Save changes"}
+                                </button>
+                                <button
+                                  className="nv-button"
+                                  data-kind="outline"
+                                  type="button"
+                                  disabled={!!busyAction}
+                                  onClick={() => setEditingTeamId(null)}
+                                >
+                                  Cancel
+                                </button>
+                              </div>
+                            </div>
+                          ) : (
+                            <>
+                              <div className="ws-row">
+                                <strong>{team.name}</strong>
+                                <span
+                                  className="nv-status"
+                                  data-state="neutral"
+                                >
+                                  {team.recipients.length} recipients
+                                </span>
+                              </div>
+                              <ul className="ws-preview-list">
+                                {team.recipients.map((r, idx) => (
+                                  <li key={r.address}>
+                                    <div className="ws-row">
+                                      <span>
+                                        {r.label || `Destination ${idx + 1}`}
+                                      </span>
+                                      <strong>{formatBps(r.bps)}</strong>
+                                    </div>
+                                    <code className="ws-code nv-muted">
+                                      {r.address}
+                                    </code>
+                                  </li>
+                                ))}
+                              </ul>
+                              <div className="ws-actions">
+                                <button
+                                  className="nv-button"
+                                  type="button"
+                                  onClick={() => applySavedTeam(team)}
+                                >
+                                  Use split
+                                </button>
+                                <button
+                                  className="nv-button"
+                                  data-kind="outline"
+                                  type="button"
+                                  disabled={!!busyAction}
+                                  onClick={() => startEditTeam(team)}
+                                >
+                                  Edit
+                                </button>
+                                <button
+                                  className="nv-button"
+                                  data-kind="outline"
+                                  type="button"
+                                  disabled={!!busyAction}
+                                  onClick={() => void handleArchiveTeam(team)}
+                                >
+                                  {busyAction === `archive-team-${team.id}`
+                                    ? "Archiving…"
+                                    : "Archive"}
+                                </button>
+                              </div>
+                            </>
+                          )}
+                        </article>
+                      ))}
+                    </div>
+                  )}
+
+                  <p className="ws-fine">
+                    Archived teams disappear from new selections; published
+                    links and agreements stay unchanged.
+                  </p>
+                </section>
+
                 <section className="ws-panel" data-surface="white">
                   <div className="ws-row">
                     <h2 className="nv-title">Your published links</h2>

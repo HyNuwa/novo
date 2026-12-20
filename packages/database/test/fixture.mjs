@@ -5,6 +5,7 @@ import {
   directCheckoutStore,
   protectedEscrowStore,
   reconciliationStore,
+  savedTeamsStore,
   workspaceStore,
 } from "../src/index";
 
@@ -50,6 +51,11 @@ export function testStore() {
       "utf8",
     );
     await pg.unsafe(escrowDdl);
+    const teamsDdl = await readFile(
+      new URL("../sql/005_saved_teams.sql", import.meta.url),
+      "utf8",
+    );
+    await pg.unsafe(teamsDdl);
   });
   afterAll(async () => {
     await pg.end();
@@ -62,6 +68,7 @@ export function testStore() {
     direct: directCheckoutStore(pg),
     reconciliation: reconciliationStore(pg),
     escrow: protectedEscrowStore(pg),
+    teams: savedTeamsStore(pg),
     pg,
   };
 }
