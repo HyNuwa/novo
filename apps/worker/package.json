@@ -6,6 +6,7 @@
     "db:check": "node src/check-database.ts"
   },
   "dependencies": {
+    "@stellar/stellar-sdk": "17.5.0",
     "drizzle-orm": "0.45.4",
     "postgres": "3.4.7"
   },
