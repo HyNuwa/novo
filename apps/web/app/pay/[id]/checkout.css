@@ -1,0 +1,213 @@
+.novo .direct-checkout {
+  min-height: 100dvh;
+  padding: var(--u6) var(--gutter) var(--u12);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--u6);
+}
+
+.novo .direct-checkout .dc-top {
+  width: 100%;
+  max-width: 640px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--u4);
+  flex-wrap: wrap;
+}
+
+.novo .direct-checkout .dc-brand {
+  display: inline-flex;
+  align-items: center;
+}
+
+.novo .direct-checkout .dc-brand img {
+  display: block;
+  width: auto;
+  height: 32px;
+}
+
+.novo .direct-checkout .dc-receipt {
+  position: relative;
+  width: 100%;
+  max-width: 640px;
+  border: 1px solid var(--line);
+  background: var(--bg);
+  box-shadow: 6px 6px 0 var(--ink);
+  padding: var(--u6);
+  display: flex;
+  flex-direction: column;
+  gap: var(--u5);
+}
+
+.novo .direct-checkout .dc-row {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--u3);
+  flex-wrap: wrap;
+}
+
+.novo .direct-checkout .dc-stack {
+  display: flex;
+  flex-direction: column;
+  gap: var(--u2);
+}
+
+.novo .direct-checkout .dc-rule {
+  border: 0;
+  border-top: 1px solid var(--divider);
+  margin: 0;
+}
+
+.novo .direct-checkout .dc-rule-strong {
+  border: 0;
+  border-top: 1px solid var(--line);
+  margin: 0;
+}
+
+.novo .direct-checkout .dc-amount-slot {
+  min-height: 3.2rem;
+  display: flex;
+  align-items: baseline;
+  gap: var(--u2);
+  flex-wrap: wrap;
+}
+
+.novo .direct-checkout .dc-unit {
+  font-size: var(--lead);
+  font-weight: 700;
+  letter-spacing: -0.02em;
+}
+
+.novo .direct-checkout .dc-meta {
+  display: grid;
+  gap: var(--u2);
+  font-size: var(--caption);
+}
+
+.novo .direct-checkout .dc-meta-row {
+  display: flex;
+  justify-content: space-between;
+  gap: var(--u3);
+  flex-wrap: wrap;
+  font-variant-numeric: tabular-nums lining-nums;
+}
+
+.novo .direct-checkout .dc-meta-row strong {
+  text-align: right;
+  font-variant-numeric: tabular-nums lining-nums;
+  overflow-wrap: anywhere;
+}
+
+.novo .direct-checkout .dc-code {
+  font-family: var(--mono);
+  font-size: var(--caption);
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+  word-break: break-word;
+}
+
+.novo .direct-checkout .dc-details {
+  border: 1px solid var(--divider);
+  border-radius: var(--radius-control);
+  padding: var(--u3) var(--u4);
+  background: var(--panel);
+}
+
+.novo .direct-checkout .dc-details summary {
+  cursor: pointer;
+  font-weight: 600;
+  min-height: 44px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--u2);
+}
+
+.novo .direct-checkout .dc-details-body {
+  padding-top: var(--u3);
+  display: flex;
+  flex-direction: column;
+  gap: var(--u3);
+}
+
+.novo .direct-checkout .dc-recipients {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--u3);
+}
+
+.novo .direct-checkout .dc-recipients li {
+  border-top: 1px solid var(--divider);
+  padding-top: var(--u3);
+  display: flex;
+  flex-direction: column;
+  gap: var(--u1);
+}
+
+.novo .direct-checkout .dc-recipients li:first-child {
+  border-top: 0;
+  padding-top: 0;
+}
+
+.novo .direct-checkout .dc-notice {
+  border: 1px solid var(--line);
+  border-radius: var(--radius-control);
+  padding: var(--u3) var(--u4);
+  background: var(--panel);
+  display: flex;
+  flex-direction: column;
+  gap: var(--u2);
+}
+
+.novo .direct-checkout .dc-actions {
+  display: flex;
+  flex-direction: column;
+  gap: var(--u3);
+}
+
+.novo .direct-checkout .dc-actions .nv-button {
+  width: 100%;
+}
+
+.novo .direct-checkout .dc-fine {
+  font-size: var(--caption);
+  color: var(--muted);
+}
+
+.novo .direct-checkout .dc-sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+  border: 0;
+}
+
+@media (max-width: 480px) {
+  .novo .direct-checkout {
+    padding: var(--u4) var(--u4) var(--u10);
+  }
+
+  .novo .direct-checkout .dc-receipt {
+    padding: var(--u4);
+    box-shadow: 4px 4px 0 var(--ink);
+  }
+
+  .novo .direct-checkout .dc-meta-row {
+    flex-direction: column;
+    gap: var(--u1);
+  }
+
+  .novo .direct-checkout .dc-meta-row strong {
+    text-align: left;
+  }
+}
