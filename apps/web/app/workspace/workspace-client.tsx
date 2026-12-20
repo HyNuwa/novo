@@ -59,6 +59,101 @@ type PreparedCancel = {
   novoFeeStroops: "0";
 };
 
+type ActivityFilter = "all" | "open" | "paid" | "cancelled" | "expired";
+
+type ActivityCredit = {
+  position: number;
+  recipient: string;
+  bps: number;
+  amount: string;
+  label?: string;
+};
+
+type ActivityItem = {
+  onChainId: string;
+  status: "open" | "paid" | "cancelled" | "expired";
+  role: "owner" | "collaborator";
+  asset: string;
+  merchantName: string | null;
+  title: string | null;
+  grossPrice: string;
+  ownCredit: string;
+  ownBps?: number;
+  expiresAt: string;
+  verifiedLedger: string;
+  paidAt?: string;
+  txHash?: string;
+  allCredits?: ActivityCredit[];
+};
+
+type ActivityPayload = {
+  cursor: {
+    lastVerifiedLedger: string;
+    lastScannedId: string;
+    retentionGap: boolean;
+    gapReason?: string;
+    updatedAt: string;
+  } | null;
+  totals: {
+    personalReceived: string;
+    teamGrossManaged: string;
+    escrowHeld: "0";
+    novoFees: "0";
+  };
+  items: ActivityItem[];
+};
+
+type WorkspaceNoticeItem = {
+  id: string;
+  onChainId: string;
+  kind: "direct_paid" | "direct_cancelled" | "direct_expired" | "retention_gap";
+  payload: Record<string, unknown>;
+  read: boolean;
+  readAt?: string;
+  createdAt: string;
+};
+
+type NotificationsPayload = {
+  unreadCount: number;
+  notifications: WorkspaceNoticeItem[];
+};
+
+const ACTIVITY_FILTERS: { id: ActivityFilter; label: string }[] = [
+  { id: "all", label: "All" },
+  { id: "open", label: "Open" },
+  { id: "paid", label: "Paid" },
+  { id: "cancelled", label: "Cancelled" },
+  { id: "expired", label: "Expired" },
+];
+
+function describeNotice(item: WorkspaceNoticeItem): string {
+  const linkId = String(item.payload.linkId ?? item.onChainId);
+  if (item.kind === "direct_paid") {
+    const credit =
+      typeof item.payload.ownCredit === "string"
+        ? formatStroops(item.payload.ownCredit)
+        : "0.00";
+    const gross =
+      typeof item.payload.grossPrice === "string"
+        ? formatStroops(item.payload.grossPrice)
+        : null;
+    return gross
+      ? `Link #${linkId} settled · ${credit} USDC credited to you (${gross} USDC total).`
+      : `Link #${linkId} settled · ${credit} USDC credited to you.`;
+  }
+  if (item.kind === "direct_cancelled") {
+    return `Link #${linkId} was cancelled on Stellar Testnet.`;
+  }
+  if (item.kind === "direct_expired") {
+    return `Link #${linkId} expired without payment.`;
+  }
+  const reason =
+    typeof item.payload.reason === "string"
+      ? item.payload.reason
+      : "Reconciliation gap detected.";
+  return `Retention gap: ${reason}`;
+}
+
 const STROOPS = 10_000_000n;
 const USDC_RE = /^\d+(?:\.\d{1,7})?$/;
 const PCT_RE = /^\d+(?:\.\d{1,2})?$/;
@@ -158,6 +253,11 @@ export function WorkspaceClient() {
   const [auth, setAuth] = useState<AuthState>({ step: "connect" });
   const [links, setLinks] = useState<OwnerLink[]>([]);
   const [loadingLinks, setLoadingLinks] = useState(false);
+  const [activityFilter, setActivityFilter] = useState<ActivityFilter>("all");
+  const [activity, setActivity] = useState<ActivityPayload | null>(null);
+  const [notifications, setNotifications] =
+    useState<NotificationsPayload | null>(null);
+  const [loadingActivity, setLoadingActivity] = useState(false);
 
   const [merchantName, setMerchantName] = useState("");
   const [title, setTitle] = useState("");
@@ -196,6 +296,8 @@ export function WorkspaceClient() {
     }
     setAuth({ step: "connect", ...(message ? { message } : {}) });
     setLinks([]);
+    setActivity(null);
+    setNotifications(null);
     setPreparedPublish(null);
     setPreparedCancel(null);
     setPublishedLink(null);
@@ -290,10 +392,74 @@ export function WorkspaceClient() {
     [endSession],
   );
 
+  const fetchActivityAndNotices = useCallback(
+    async (wallet: WalletHandle, filter: ActivityFilter) => {
+      setLoadingActivity(true);
+      try {
+        const headers = {
+          "X-Novo-Account": wallet.identity.account,
+          "X-Novo-Network": wallet.identity.network,
+        };
+        const [actRes, notifRes] = await Promise.all([
+          fetch(`/api/workspace/activity?status=${filter}`, {
+            cache: "no-store",
+            redirect: "error",
+            headers,
+          }),
+          fetch("/api/workspace/notifications", {
+            cache: "no-store",
+            redirect: "error",
+            headers,
+          }),
+        ]);
+        if (actRes.status === 401 || notifRes.status === 401) {
+          endSession("Session expired. Sign in again.");
+          return;
+        }
+        if (actRes.ok) {
+          setActivity((await actRes.json()) as ActivityPayload);
+        }
+        if (notifRes.ok) {
+          setNotifications((await notifRes.json()) as NotificationsPayload);
+        }
+      } finally {
+        setLoadingActivity(false);
+      }
+    },
+    [endSession],
+  );
+
+  async function handleMarkRead(id: string) {
+    if (auth.step !== "ready") return;
+    const response = await fetch(
+      `/api/workspace/notifications/${encodeURIComponent(id)}/read`,
+      {
+        method: "POST",
+        cache: "no-store",
+        redirect: "error",
+        headers: {
+          "Content-Type": "application/json",
+          "X-Novo-Account": auth.wallet.identity.account,
+          "X-Novo-Network": auth.wallet.identity.network,
+        },
+        body: "{}",
+      },
+    );
+    if (response.status === 401) {
+      endSession("Session expired. Sign in again.");
+      return;
+    }
+    if (response.ok) {
+      await fetchActivityAndNotices(auth.wallet, activityFilter);
+      setAnnouncement("Notification marked read.");
+    }
+  }
+
   useEffect(() => {
     if (auth.step !== "ready") return;
     const { wallet, session } = auth;
     void fetchLinks(wallet);
+    void fetchActivityAndNotices(wallet, activityFilter);
     let stopped = false;
     let running = false;
     async function check() {
@@ -315,7 +481,7 @@ export function WorkspaceClient() {
       clearInterval(timer);
       window.removeEventListener("focus", check);
     };
-  }, [auth, fetchLinks, endSession]);
+  }, [auth, fetchLinks, fetchActivityAndNotices, activityFilter, endSession]);
 
   const preview = useMemo(() => {
     const errors: string[] = [];
@@ -745,526 +911,799 @@ export function WorkspaceClient() {
         )}
 
         {auth.step === "ready" && (
-          <main className="ws-grid">
+          <main className="ws-main">
             <section className="ws-panel" data-surface="white">
               <div className="ws-row">
-                <h1 className="nv-title">New direct link</h1>
-                <span className="nv-status" data-state="neutral">
-                  1–16 destinations
-                </span>
-              </div>
-
-              {notice && (
-                <div className="ws-notice">
-                  <strong>{notice}</strong>
-                </div>
-              )}
-
-              {publishedLink && (
-                <div className="ws-notice">
-                  <span className="nv-status" data-state="success">
-                    Published #{publishedLink.linkId}
-                  </span>
-                  <code className="ws-code">
-                    {typeof window !== "undefined"
-                      ? `${window.location.origin}${publishedLink.sharePath}`
-                      : publishedLink.sharePath}
-                  </code>
-                  <div className="ws-actions">
-                    <a
-                      className="nv-button"
-                      href={publishedLink.sharePath}
-                      target="_blank"
-                      rel="noreferrer"
-                    >
-                      Open checkout
-                    </a>
-                    <button
-                      className="nv-button"
-                      data-kind="outline"
-                      type="button"
-                      onClick={() => {
-                        const url = `${window.location.origin}${publishedLink.sharePath}`;
-                        void navigator.clipboard?.writeText(url);
-                        setAnnouncement("Checkout link copied.");
-                      }}
-                    >
-                      Copy link
-                    </button>
-                  </div>
-                </div>
-              )}
-
-              <div className="ws-fields-2">
-                <div className="ws-field-group">
-                  <label htmlFor="ws-merchant">Merchant name</label>
-                  <input
-                    id="ws-merchant"
-                    className="nv-field"
-                    value={merchantName}
-                    maxLength={80}
-                    placeholder="Studio Norte"
-                    onChange={(e) => {
-                      setMerchantName(e.target.value);
-                      setPreparedPublish(null);
-                    }}
-                  />
-                </div>
-                <div className="ws-field-group">
-                  <label htmlFor="ws-title">Quote title</label>
-                  <input
-                    id="ws-title"
-                    className="nv-field"
-                    value={title}
-                    maxLength={120}
-                    placeholder="Brand Sprint"
-                    onChange={(e) => {
-                      setTitle(e.target.value);
-                      setPreparedPublish(null);
-                    }}
-                  />
-                </div>
-              </div>
-
-              <div className="ws-fields-2">
-                <div className="ws-field-group">
-                  <label htmlFor="ws-base">Base price (USDC)</label>
-                  <input
-                    id="ws-base"
-                    className="nv-field"
-                    inputMode="decimal"
-                    value={baseUsdc}
-                    onChange={(e) => {
-                      setBaseUsdc(e.target.value);
-                      setPreparedPublish(null);
-                    }}
-                  />
-                </div>
-                <div className="ws-field-group">
-                  <label htmlFor="ws-expires">Expires (local time)</label>
-                  <input
-                    id="ws-expires"
-                    className="nv-field"
-                    type="datetime-local"
-                    value={expiresLocal}
-                    onChange={(e) => {
-                      setExpiresLocal(e.target.value);
-                      setPreparedPublish(null);
-                    }}
-                  />
-                </div>
-              </div>
-
-              <label className="nv-switch">
-                <input
-                  type="checkbox"
-                  role="switch"
-                  checked={earlyEnabled}
-                  onChange={(e) => {
-                    setEarlyEnabled(e.target.checked);
-                    setPreparedPublish(null);
-                  }}
-                />
-                Include early-bird discount price
-              </label>
-
-              {earlyEnabled && (
-                <div className="ws-fields-2">
-                  <div className="ws-field-group">
-                    <label htmlFor="ws-early">Early price (USDC)</label>
-                    <input
-                      id="ws-early"
-                      className="nv-field"
-                      inputMode="decimal"
-                      value={earlyUsdc}
-                      onChange={(e) => {
-                        setEarlyUsdc(e.target.value);
-                        setPreparedPublish(null);
-                      }}
-                    />
-                  </div>
-                  <div className="ws-field-group">
-                    <label htmlFor="ws-cutoff">Early cutoff (local time)</label>
-                    <input
-                      id="ws-cutoff"
-                      className="nv-field"
-                      type="datetime-local"
-                      value={cutoffLocal}
-                      onChange={(e) => {
-                        setCutoffLocal(e.target.value);
-                        setPreparedPublish(null);
-                      }}
-                    />
-                  </div>
-                </div>
-              )}
-
-              <hr className="ws-rule" />
-
-              <div className="ws-row">
-                <span className="nv-label">Payout destinations</span>
+                <h1 className="nv-title">Verified activity &amp; income</h1>
                 <button
                   className="nv-button"
                   data-kind="outline"
                   type="button"
-                  disabled={recipients.length >= 16}
-                  onClick={addRecipient}
+                  disabled={loadingActivity}
+                  onClick={() =>
+                    void fetchActivityAndNotices(auth.wallet, activityFilter)
+                  }
                 >
-                  + Add recipient ({recipients.length}/16)
+                  {loadingActivity ? "Refreshing…" : "Refresh activity"}
                 </button>
               </div>
 
-              <div className="ws-stack">
-                {recipients.map((row, idx) => (
-                  <div className="ws-recipient" key={row.id}>
-                    <div className="ws-row">
-                      <span className="nv-label">Destination {idx + 1}</span>
-                      <div className="ws-actions">
-                        {idx === 0 && (
-                          <button
-                            className="nv-button"
-                            data-kind="outline"
-                            type="button"
-                            onClick={() =>
-                              updateRecipient(row.id, {
-                                address: auth.wallet.identity.account,
-                              })
-                            }
-                          >
-                            Use my address
-                          </button>
-                        )}
-                        {recipients.length > 1 && (
-                          <button
-                            className="nv-button"
-                            data-kind="outline"
-                            type="button"
-                            onClick={() => removeRecipient(row.id)}
-                          >
-                            Remove
-                          </button>
-                        )}
-                      </div>
-                    </div>
-                    <div className="ws-field-group">
-                      <label htmlFor={`addr-${row.id}`}>Stellar address</label>
-                      <input
-                        id={`addr-${row.id}`}
-                        className="nv-field ws-code"
-                        value={row.address}
-                        placeholder="G…"
-                        onChange={(e) =>
-                          updateRecipient(row.id, { address: e.target.value })
-                        }
-                      />
-                    </div>
-                    <div className="ws-recipient-meta">
-                      <div className="ws-field-group">
-                        <label htmlFor={`label-${row.id}`}>
-                          Private label (workspace only)
-                        </label>
-                        <input
-                          id={`label-${row.id}`}
-                          className="nv-field"
-                          value={row.label}
-                          maxLength={60}
-                          placeholder="Not shown on public checkout"
-                          onChange={(e) =>
-                            updateRecipient(row.id, { label: e.target.value })
-                          }
-                        />
-                      </div>
-                      <div className="ws-field-group">
-                        <label htmlFor={`pct-${row.id}`}>Share (%)</label>
-                        <input
-                          id={`pct-${row.id}`}
-                          className="nv-field"
-                          inputMode="decimal"
-                          value={row.percent}
-                          placeholder="70"
-                          onChange={(e) =>
-                            updateRecipient(row.id, { percent: e.target.value })
-                          }
-                        />
-                      </div>
-                    </div>
-                  </div>
-                ))}
-              </div>
-
-              <hr className="ws-rule" />
-
-              {preview.errors.length > 0 && (
-                <div className="ws-stack">
-                  {preview.errors.map((err) => (
-                    <p className="ws-error" key={err}>
-                      {err}
-                    </p>
-                  ))}
-                </div>
-              )}
-
-              {preview.errors.length === 0 && preview.base && (
+              {activity?.cursor === null && (
                 <div className="ws-notice">
-                  <span className="nv-label">Split preview</span>
-                  {recipients.length === 2 && (
-                    <div className="nv-split" aria-hidden="true">
-                      <div
-                        style={{ width: `${(preview.bpsList[0] ?? 0) / 100}%` }}
-                      >
-                        {((preview.bpsList[0] ?? 0) / 100)
-                          .toFixed(2)
-                          .replace(/\.00$/, "")}
-                        %
-                      </div>
-                      <div
-                        style={{ width: `${(preview.bpsList[1] ?? 0) / 100}%` }}
-                      >
-                        {((preview.bpsList[1] ?? 0) / 100)
-                          .toFixed(2)
-                          .replace(/\.00$/, "")}
-                        %
-                      </div>
-                    </div>
-                  )}
-                  <ul className="ws-preview-list">
-                    {recipients.map((row, idx) => (
-                      <li key={row.id}>
-                        <div className="ws-row">
-                          <strong>
-                            {row.label.trim() || `Destination ${idx + 1}`}
-                          </strong>
-                          <span>
-                            {earlyEnabled &&
-                            preview.earlyCredits[idx] !== undefined
-                              ? `${formatStroops(preview.earlyCredits[idx])} early / `
-                              : ""}
-                            {preview.baseCredits[idx] !== undefined
-                              ? `${formatStroops(preview.baseCredits[idx])} USDC base`
-                              : ""}
-                          </span>
-                        </div>
-                        <code className="ws-code nv-muted">
-                          {row.address.trim()}
-                        </code>
-                      </li>
-                    ))}
-                  </ul>
-                  {preview.cutoffSec && earlyEnabled && (
-                    <p className="ws-fine">
-                      Early cutoff: {formatUnix(preview.cutoffSec)}
-                    </p>
-                  )}
-                  {preview.expiresSec && (
-                    <p className="ws-fine">
-                      Expires: {formatUnix(preview.expiresSec)}
-                    </p>
-                  )}
-                  <p className="ws-fine">
-                    Public checkout shows full destination addresses and exact
-                    amounts, never private labels.
+                  <span className="nv-label">Index pending</span>
+                  <p className="nv-muted">
+                    No reconciled snapshot yet. Run the reconciliation worker to
+                    rebuild verified history from Stellar Testnet.
                   </p>
                 </div>
               )}
 
-              <div className="ws-actions">
-                <button
-                  className="nv-button"
-                  type="button"
-                  disabled={!!busyAction || preview.errors.length > 0}
-                  onClick={handleSimulatePublish}
-                >
-                  {busyAction === "prepare-publish"
-                    ? "Simulating…"
-                    : "Simulate publication"}
-                </button>
+              {activity?.cursor?.retentionGap && (
+                <div className="ws-notice">
+                  <span className="nv-status" data-state="error">
+                    Retention gap · Totals may be incomplete
+                  </span>
+                  <p className="nv-muted">
+                    {activity.cursor.gapReason ??
+                      "History fell behind the available ledger window."}
+                  </p>
+                  <p className="ws-fine">
+                    Last verified ledger #{activity.cursor.lastVerifiedLedger}
+                  </p>
+                </div>
+              )}
+
+              {activity?.cursor && !activity.cursor.retentionGap && (
+                <p className="ws-fine">
+                  Last verified ledger #{activity.cursor.lastVerifiedLedger} ·
+                  Scanned through link #{activity.cursor.lastScannedId}
+                </p>
+              )}
+
+              <div className="ws-metrics">
+                <div className="ws-metric">
+                  <span className="nv-label">Personal received</span>
+                  <strong className="nv-money">
+                    {activity
+                      ? formatStroops(activity.totals.personalReceived)
+                      : "0.00"}
+                  </strong>
+                  <span className="ws-fine">USDC credited to you</span>
+                </div>
+                <div className="ws-metric">
+                  <span className="nv-label">Team gross managed</span>
+                  <strong className="nv-money">
+                    {activity
+                      ? formatStroops(activity.totals.teamGrossManaged)
+                      : "0.00"}
+                  </strong>
+                  <span className="ws-fine">USDC across links you own</span>
+                </div>
+                <div className="ws-metric">
+                  <span className="nv-label">Held in escrow</span>
+                  <strong className="nv-money">0.00</strong>
+                  <span className="ws-fine">USDC protected</span>
+                </div>
+                <div className="ws-metric">
+                  <span className="nv-label">Novo fees</span>
+                  <strong className="nv-money">0.00</strong>
+                  <span className="ws-fine">USDC Testnet pilot</span>
+                </div>
               </div>
 
-              {preparedPublish && (
-                <div className="ws-notice">
-                  <span className="nv-label">Ready to publish on Testnet</span>
-                  <div className="ws-row">
-                    <span>Predicted link ID</span>
-                    <strong>#{preparedPublish.predictedLinkId}</strong>
-                  </div>
-                  <div className="ws-row">
-                    <span>Novo fee</span>
-                    <strong>0.00 USDC</strong>
-                  </div>
-                  <div className="ws-row">
-                    <span>Estimated network fee</span>
-                    <strong>
-                      {formatXlm(preparedPublish.networkFeeStroops)} XLM
-                    </strong>
-                  </div>
-                  <div className="ws-actions">
-                    <button
-                      className="nv-button"
-                      type="button"
-                      disabled={!!busyAction}
-                      onClick={handleSignPublish}
-                    >
-                      {busyAction === "submit-publish"
-                        ? "Submitting…"
-                        : "Sign & publish link"}
-                    </button>
-                    <button
-                      className="nv-button"
-                      data-kind="outline"
-                      type="button"
-                      disabled={!!busyAction}
-                      onClick={() => setPreparedPublish(null)}
-                    >
-                      Discard simulation
-                    </button>
-                  </div>
+              <div
+                className="ws-filters"
+                role="group"
+                aria-label="Status filter"
+              >
+                {ACTIVITY_FILTERS.map((f) => (
+                  <button
+                    key={f.id}
+                    className="nv-button ws-filter-btn"
+                    data-kind={activityFilter === f.id ? undefined : "outline"}
+                    type="button"
+                    aria-pressed={activityFilter === f.id}
+                    onClick={() => setActivityFilter(f.id)}
+                  >
+                    {f.label}
+                  </button>
+                ))}
+              </div>
+
+              {activity && activity.items.length === 0 && (
+                <p className="nv-muted">
+                  No verified settlements match this filter yet.
+                </p>
+              )}
+
+              {activity && activity.items.length > 0 && (
+                <div>
+                  {activity.items.map((item) => (
+                    <article className="ws-activity-item" key={item.onChainId}>
+                      <div className="ws-row">
+                        <div className="ws-stack">
+                          <strong>
+                            #{item.onChainId} ·{" "}
+                            {item.title ?? `Direct link #${item.onChainId}`}
+                          </strong>
+                          <span className="ws-fine">
+                            {item.merchantName ?? "Direct payment"} ·{" "}
+                            {item.role === "owner" ? "Owner" : "Collaborator"}
+                          </span>
+                        </div>
+                        <span
+                          className="nv-status"
+                          data-state={
+                            item.status === "paid"
+                              ? "success"
+                              : item.status === "cancelled" ||
+                                  item.status === "expired"
+                                ? "error"
+                                : "neutral"
+                          }
+                        >
+                          {item.status}
+                        </span>
+                      </div>
+
+                      <div className="ws-row">
+                        <span className="ws-fine">
+                          Gross: {formatStroops(item.grossPrice)} USDC · Your
+                          credit: {formatStroops(item.ownCredit)} USDC
+                          {item.ownBps !== undefined
+                            ? ` (${(item.ownBps / 100).toFixed(2).replace(/\.00$/, "")}%)`
+                            : ""}
+                        </span>
+                        <span className="ws-fine">
+                          Ledger #{item.verifiedLedger}
+                        </span>
+                      </div>
+
+                      {item.role === "owner" &&
+                        item.allCredits &&
+                        item.allCredits.length > 0 && (
+                          <details className="ws-details">
+                            <summary>
+                              <span>Team distribution</span>
+                              <span className="nv-label">
+                                {item.allCredits.length}
+                              </span>
+                            </summary>
+                            <ul className="ws-preview-list">
+                              {item.allCredits.map((credit) => (
+                                <li key={credit.position}>
+                                  <div className="ws-row">
+                                    <span>
+                                      {credit.label ||
+                                        `Destination ${credit.position + 1}`}{" "}
+                                      ·{" "}
+                                      {(credit.bps / 100)
+                                        .toFixed(2)
+                                        .replace(/\.00$/, "")}
+                                      %
+                                    </span>
+                                    <strong>
+                                      {formatStroops(credit.amount)} USDC
+                                    </strong>
+                                  </div>
+                                  <code className="ws-code nv-muted">
+                                    {credit.recipient}
+                                  </code>
+                                </li>
+                              ))}
+                            </ul>
+                          </details>
+                        )}
+
+                      <div className="ws-actions">
+                        <a
+                          className="nv-button"
+                          data-kind="outline"
+                          href={`/pay/${item.onChainId}`}
+                        >
+                          Open receipt
+                        </a>
+                        {item.txHash && (
+                          <a
+                            className="nv-button"
+                            data-kind="outline"
+                            href={`https://stellar.expert/explorer/testnet/tx/${item.txHash}`}
+                            target="_blank"
+                            rel="noreferrer"
+                          >
+                            View tx
+                          </a>
+                        )}
+                      </div>
+                    </article>
+                  ))}
                 </div>
               )}
             </section>
 
             <section className="ws-panel" data-surface="white">
               <div className="ws-row">
-                <h2 className="nv-title">Your published links</h2>
-                <button
-                  className="nv-button"
-                  data-kind="outline"
-                  type="button"
-                  disabled={loadingLinks}
-                  onClick={() => void fetchLinks(auth.wallet)}
+                <h2 className="nv-title">Private notifications</h2>
+                <span
+                  className="nv-status"
+                  data-state={
+                    (notifications?.unreadCount ?? 0) > 0
+                      ? "pending"
+                      : "neutral"
+                  }
                 >
-                  {loadingLinks ? "Refreshing…" : "Refresh"}
-                </button>
+                  {notifications?.unreadCount ?? 0} unread
+                </span>
               </div>
-
-              {links.length === 0 && !loadingLinks && (
-                <p className="nv-muted">
-                  No direct links published from this workspace yet.
-                </p>
+              {(!notifications || notifications.notifications.length === 0) && (
+                <p className="nv-muted">No notifications yet.</p>
               )}
-
-              <div>
-                {links.map((item) => (
-                  <article className="ws-link-card" key={item.linkId}>
-                    <div className="ws-row">
-                      <div className="ws-stack">
-                        <strong>
-                          #{item.linkId} · {item.title}
-                        </strong>
-                        <span className="ws-fine">{item.merchantName}</span>
-                      </div>
-                      <span
-                        className="nv-status"
-                        data-state={
-                          item.onChainError
-                            ? "error"
-                            : item.state === "paid"
-                              ? "success"
-                              : item.state === "cancelled" ||
-                                  item.window === "expired"
-                                ? "error"
-                                : "neutral"
-                        }
-                      >
-                        {item.onChainError
-                          ? "Unavailable"
-                          : item.state === "open" && item.window === "expired"
-                            ? "Expired"
-                            : (item.state ?? "Unknown")}
-                      </span>
-                    </div>
-
-                    {item.base && (
+              {notifications && notifications.notifications.length > 0 && (
+                <div>
+                  {notifications.notifications.map((noticeItem) => (
+                    <article className="ws-notif-item" key={noticeItem.id}>
                       <div className="ws-row">
-                        <span className="ws-fine">Current / base</span>
-                        <strong>
-                          {formatStroops(item.currentPrice ?? item.base)} USDC
-                        </strong>
+                        <span>{describeNotice(noticeItem)}</span>
+                        {!noticeItem.read && (
+                          <button
+                            className="nv-button"
+                            data-kind="outline"
+                            type="button"
+                            onClick={() => void handleMarkRead(noticeItem.id)}
+                          >
+                            Mark read
+                          </button>
+                        )}
                       </div>
-                    )}
+                      <span className="ws-fine">
+                        {formatUnix(
+                          Math.floor(Date.parse(noticeItem.createdAt) / 1000),
+                        )}
+                        {noticeItem.read ? " · Read" : ""}
+                      </span>
+                    </article>
+                  ))}
+                </div>
+              )}
+            </section>
 
-                    {item.recipients && (
-                      <ul className="ws-preview-list">
-                        {item.recipients.map((r) => (
-                          <li key={r.address}>
-                            <div className="ws-row">
-                              <span>
-                                {item.recipientLabels[r.address] || "Unlabeled"}
-                              </span>
-                              <span>
-                                {(r.bps / 100).toFixed(2).replace(/\.00$/, "")}%
-                              </span>
-                            </div>
-                            <code className="ws-code nv-muted">
-                              {r.address}
-                            </code>
-                          </li>
-                        ))}
-                      </ul>
-                    )}
+            <div className="ws-grid">
+              <section className="ws-panel" data-surface="white">
+                <div className="ws-row">
+                  <h2 className="nv-title">New direct link</h2>
+                  <span className="nv-status" data-state="neutral">
+                    1–16 destinations
+                  </span>
+                </div>
 
+                {notice && (
+                  <div className="ws-notice">
+                    <strong>{notice}</strong>
+                  </div>
+                )}
+
+                {publishedLink && (
+                  <div className="ws-notice">
+                    <span className="nv-status" data-state="success">
+                      Published #{publishedLink.linkId}
+                    </span>
+                    <code className="ws-code">
+                      {typeof window !== "undefined"
+                        ? `${window.location.origin}${publishedLink.sharePath}`
+                        : publishedLink.sharePath}
+                    </code>
                     <div className="ws-actions">
                       <a
                         className="nv-button"
-                        data-kind="outline"
-                        href={item.sharePath}
+                        href={publishedLink.sharePath}
+                        target="_blank"
+                        rel="noreferrer"
                       >
                         Open checkout
                       </a>
-                      {!item.onChainError &&
-                        item.state === "open" &&
-                        item.window !== "expired" && (
-                          <button
-                            className="nv-button"
-                            data-kind="outline"
-                            type="button"
-                            disabled={!!busyAction}
-                            onClick={() => handlePrepareCancel(item.linkId)}
-                          >
-                            {busyAction === `prepare-cancel-${item.linkId}`
-                              ? "Simulating…"
-                              : "Cancel link"}
-                          </button>
-                        )}
+                      <button
+                        className="nv-button"
+                        data-kind="outline"
+                        type="button"
+                        onClick={() => {
+                          const url = `${window.location.origin}${publishedLink.sharePath}`;
+                          void navigator.clipboard?.writeText(url);
+                          setAnnouncement("Checkout link copied.");
+                        }}
+                      >
+                        Copy link
+                      </button>
                     </div>
+                  </div>
+                )}
 
-                    {preparedCancel?.linkId === item.linkId && (
-                      <div className="ws-notice">
-                        <span className="nv-label">
-                          Confirm cancellation of #{item.linkId}
-                        </span>
-                        <div className="ws-row">
-                          <span>Estimated network fee</span>
-                          <strong>
-                            {formatXlm(preparedCancel.networkFeeStroops)} XLM
-                          </strong>
-                        </div>
+                <div className="ws-fields-2">
+                  <div className="ws-field-group">
+                    <label htmlFor="ws-merchant">Merchant name</label>
+                    <input
+                      id="ws-merchant"
+                      className="nv-field"
+                      value={merchantName}
+                      maxLength={80}
+                      placeholder="Studio Norte"
+                      onChange={(e) => {
+                        setMerchantName(e.target.value);
+                        setPreparedPublish(null);
+                      }}
+                    />
+                  </div>
+                  <div className="ws-field-group">
+                    <label htmlFor="ws-title">Quote title</label>
+                    <input
+                      id="ws-title"
+                      className="nv-field"
+                      value={title}
+                      maxLength={120}
+                      placeholder="Brand Sprint"
+                      onChange={(e) => {
+                        setTitle(e.target.value);
+                        setPreparedPublish(null);
+                      }}
+                    />
+                  </div>
+                </div>
+
+                <div className="ws-fields-2">
+                  <div className="ws-field-group">
+                    <label htmlFor="ws-base">Base price (USDC)</label>
+                    <input
+                      id="ws-base"
+                      className="nv-field"
+                      inputMode="decimal"
+                      value={baseUsdc}
+                      onChange={(e) => {
+                        setBaseUsdc(e.target.value);
+                        setPreparedPublish(null);
+                      }}
+                    />
+                  </div>
+                  <div className="ws-field-group">
+                    <label htmlFor="ws-expires">Expires (local time)</label>
+                    <input
+                      id="ws-expires"
+                      className="nv-field"
+                      type="datetime-local"
+                      value={expiresLocal}
+                      onChange={(e) => {
+                        setExpiresLocal(e.target.value);
+                        setPreparedPublish(null);
+                      }}
+                    />
+                  </div>
+                </div>
+
+                <label className="nv-switch">
+                  <input
+                    type="checkbox"
+                    role="switch"
+                    checked={earlyEnabled}
+                    onChange={(e) => {
+                      setEarlyEnabled(e.target.checked);
+                      setPreparedPublish(null);
+                    }}
+                  />
+                  Include early-bird discount price
+                </label>
+
+                {earlyEnabled && (
+                  <div className="ws-fields-2">
+                    <div className="ws-field-group">
+                      <label htmlFor="ws-early">Early price (USDC)</label>
+                      <input
+                        id="ws-early"
+                        className="nv-field"
+                        inputMode="decimal"
+                        value={earlyUsdc}
+                        onChange={(e) => {
+                          setEarlyUsdc(e.target.value);
+                          setPreparedPublish(null);
+                        }}
+                      />
+                    </div>
+                    <div className="ws-field-group">
+                      <label htmlFor="ws-cutoff">
+                        Early cutoff (local time)
+                      </label>
+                      <input
+                        id="ws-cutoff"
+                        className="nv-field"
+                        type="datetime-local"
+                        value={cutoffLocal}
+                        onChange={(e) => {
+                          setCutoffLocal(e.target.value);
+                          setPreparedPublish(null);
+                        }}
+                      />
+                    </div>
+                  </div>
+                )}
+
+                <hr className="ws-rule" />
+
+                <div className="ws-row">
+                  <span className="nv-label">Payout destinations</span>
+                  <button
+                    className="nv-button"
+                    data-kind="outline"
+                    type="button"
+                    disabled={recipients.length >= 16}
+                    onClick={addRecipient}
+                  >
+                    + Add recipient ({recipients.length}/16)
+                  </button>
+                </div>
+
+                <div className="ws-stack">
+                  {recipients.map((row, idx) => (
+                    <div className="ws-recipient" key={row.id}>
+                      <div className="ws-row">
+                        <span className="nv-label">Destination {idx + 1}</span>
                         <div className="ws-actions">
-                          <button
-                            className="nv-button"
-                            type="button"
-                            disabled={!!busyAction}
-                            onClick={handleSignCancel}
-                          >
-                            {busyAction === `submit-cancel-${item.linkId}`
-                              ? "Submitting…"
-                              : "Sign & cancel link"}
-                          </button>
-                          <button
-                            className="nv-button"
-                            data-kind="outline"
-                            type="button"
-                            disabled={!!busyAction}
-                            onClick={() => setPreparedCancel(null)}
-                          >
-                            Keep open
-                          </button>
+                          {idx === 0 && (
+                            <button
+                              className="nv-button"
+                              data-kind="outline"
+                              type="button"
+                              onClick={() =>
+                                updateRecipient(row.id, {
+                                  address: auth.wallet.identity.account,
+                                })
+                              }
+                            >
+                              Use my address
+                            </button>
+                          )}
+                          {recipients.length > 1 && (
+                            <button
+                              className="nv-button"
+                              data-kind="outline"
+                              type="button"
+                              onClick={() => removeRecipient(row.id)}
+                            >
+                              Remove
+                            </button>
+                          )}
+                        </div>
+                      </div>
+                      <div className="ws-field-group">
+                        <label htmlFor={`addr-${row.id}`}>
+                          Stellar address
+                        </label>
+                        <input
+                          id={`addr-${row.id}`}
+                          className="nv-field ws-code"
+                          value={row.address}
+                          placeholder="G…"
+                          onChange={(e) =>
+                            updateRecipient(row.id, { address: e.target.value })
+                          }
+                        />
+                      </div>
+                      <div className="ws-recipient-meta">
+                        <div className="ws-field-group">
+                          <label htmlFor={`label-${row.id}`}>
+                            Private label (workspace only)
+                          </label>
+                          <input
+                            id={`label-${row.id}`}
+                            className="nv-field"
+                            value={row.label}
+                            maxLength={60}
+                            placeholder="Not shown on public checkout"
+                            onChange={(e) =>
+                              updateRecipient(row.id, { label: e.target.value })
+                            }
+                          />
+                        </div>
+                        <div className="ws-field-group">
+                          <label htmlFor={`pct-${row.id}`}>Share (%)</label>
+                          <input
+                            id={`pct-${row.id}`}
+                            className="nv-field"
+                            inputMode="decimal"
+                            value={row.percent}
+                            placeholder="70"
+                            onChange={(e) =>
+                              updateRecipient(row.id, {
+                                percent: e.target.value,
+                              })
+                            }
+                          />
+                        </div>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+
+                <hr className="ws-rule" />
+
+                {preview.errors.length > 0 && (
+                  <div className="ws-stack">
+                    {preview.errors.map((err) => (
+                      <p className="ws-error" key={err}>
+                        {err}
+                      </p>
+                    ))}
+                  </div>
+                )}
+
+                {preview.errors.length === 0 && preview.base && (
+                  <div className="ws-notice">
+                    <span className="nv-label">Split preview</span>
+                    {recipients.length === 2 && (
+                      <div className="nv-split" aria-hidden="true">
+                        <div
+                          style={{
+                            width: `${(preview.bpsList[0] ?? 0) / 100}%`,
+                          }}
+                        >
+                          {((preview.bpsList[0] ?? 0) / 100)
+                            .toFixed(2)
+                            .replace(/\.00$/, "")}
+                          %
+                        </div>
+                        <div
+                          style={{
+                            width: `${(preview.bpsList[1] ?? 0) / 100}%`,
+                          }}
+                        >
+                          {((preview.bpsList[1] ?? 0) / 100)
+                            .toFixed(2)
+                            .replace(/\.00$/, "")}
+                          %
                         </div>
                       </div>
                     )}
-                  </article>
-                ))}
-              </div>
-            </section>
+                    <ul className="ws-preview-list">
+                      {recipients.map((row, idx) => (
+                        <li key={row.id}>
+                          <div className="ws-row">
+                            <strong>
+                              {row.label.trim() || `Destination ${idx + 1}`}
+                            </strong>
+                            <span>
+                              {earlyEnabled &&
+                              preview.earlyCredits[idx] !== undefined
+                                ? `${formatStroops(preview.earlyCredits[idx])} early / `
+                                : ""}
+                              {preview.baseCredits[idx] !== undefined
+                                ? `${formatStroops(preview.baseCredits[idx])} USDC base`
+                                : ""}
+                            </span>
+                          </div>
+                          <code className="ws-code nv-muted">
+                            {row.address.trim()}
+                          </code>
+                        </li>
+                      ))}
+                    </ul>
+                    {preview.cutoffSec && earlyEnabled && (
+                      <p className="ws-fine">
+                        Early cutoff: {formatUnix(preview.cutoffSec)}
+                      </p>
+                    )}
+                    {preview.expiresSec && (
+                      <p className="ws-fine">
+                        Expires: {formatUnix(preview.expiresSec)}
+                      </p>
+                    )}
+                    <p className="ws-fine">
+                      Public checkout shows full destination addresses and exact
+                      amounts, never private labels.
+                    </p>
+                  </div>
+                )}
+
+                <div className="ws-actions">
+                  <button
+                    className="nv-button"
+                    type="button"
+                    disabled={!!busyAction || preview.errors.length > 0}
+                    onClick={handleSimulatePublish}
+                  >
+                    {busyAction === "prepare-publish"
+                      ? "Simulating…"
+                      : "Simulate publication"}
+                  </button>
+                </div>
+
+                {preparedPublish && (
+                  <div className="ws-notice">
+                    <span className="nv-label">
+                      Ready to publish on Testnet
+                    </span>
+                    <div className="ws-row">
+                      <span>Predicted link ID</span>
+                      <strong>#{preparedPublish.predictedLinkId}</strong>
+                    </div>
+                    <div className="ws-row">
+                      <span>Novo fee</span>
+                      <strong>0.00 USDC</strong>
+                    </div>
+                    <div className="ws-row">
+                      <span>Estimated network fee</span>
+                      <strong>
+                        {formatXlm(preparedPublish.networkFeeStroops)} XLM
+                      </strong>
+                    </div>
+                    <div className="ws-actions">
+                      <button
+                        className="nv-button"
+                        type="button"
+                        disabled={!!busyAction}
+                        onClick={handleSignPublish}
+                      >
+                        {busyAction === "submit-publish"
+                          ? "Submitting…"
+                          : "Sign & publish link"}
+                      </button>
+                      <button
+                        className="nv-button"
+                        data-kind="outline"
+                        type="button"
+                        disabled={!!busyAction}
+                        onClick={() => setPreparedPublish(null)}
+                      >
+                        Discard simulation
+                      </button>
+                    </div>
+                  </div>
+                )}
+              </section>
+
+              <section className="ws-panel" data-surface="white">
+                <div className="ws-row">
+                  <h2 className="nv-title">Your published links</h2>
+                  <button
+                    className="nv-button"
+                    data-kind="outline"
+                    type="button"
+                    disabled={loadingLinks}
+                    onClick={() => void fetchLinks(auth.wallet)}
+                  >
+                    {loadingLinks ? "Refreshing…" : "Refresh"}
+                  </button>
+                </div>
+
+                {links.length === 0 && !loadingLinks && (
+                  <p className="nv-muted">
+                    No direct links published from this workspace yet.
+                  </p>
+                )}
+
+                <div>
+                  {links.map((item) => (
+                    <article className="ws-link-card" key={item.linkId}>
+                      <div className="ws-row">
+                        <div className="ws-stack">
+                          <strong>
+                            #{item.linkId} · {item.title}
+                          </strong>
+                          <span className="ws-fine">{item.merchantName}</span>
+                        </div>
+                        <span
+                          className="nv-status"
+                          data-state={
+                            item.onChainError
+                              ? "error"
+                              : item.state === "paid"
+                                ? "success"
+                                : item.state === "cancelled" ||
+                                    item.window === "expired"
+                                  ? "error"
+                                  : "neutral"
+                          }
+                        >
+                          {item.onChainError
+                            ? "Unavailable"
+                            : item.state === "open" && item.window === "expired"
+                              ? "Expired"
+                              : (item.state ?? "Unknown")}
+                        </span>
+                      </div>
+
+                      {item.base && (
+                        <div className="ws-row">
+                          <span className="ws-fine">Current / base</span>
+                          <strong>
+                            {formatStroops(item.currentPrice ?? item.base)} USDC
+                          </strong>
+                        </div>
+                      )}
+
+                      {item.recipients && (
+                        <ul className="ws-preview-list">
+                          {item.recipients.map((r) => (
+                            <li key={r.address}>
+                              <div className="ws-row">
+                                <span>
+                                  {item.recipientLabels[r.address] ||
+                                    "Unlabeled"}
+                                </span>
+                                <span>
+                                  {(r.bps / 100)
+                                    .toFixed(2)
+                                    .replace(/\.00$/, "")}
+                                  %
+                                </span>
+                              </div>
+                              <code className="ws-code nv-muted">
+                                {r.address}
+                              </code>
+                            </li>
+                          ))}
+                        </ul>
+                      )}
+
+                      <div className="ws-actions">
+                        <a
+                          className="nv-button"
+                          data-kind="outline"
+                          href={item.sharePath}
+                        >
+                          Open checkout
+                        </a>
+                        {!item.onChainError &&
+                          item.state === "open" &&
+                          item.window !== "expired" && (
+                            <button
+                              className="nv-button"
+                              data-kind="outline"
+                              type="button"
+                              disabled={!!busyAction}
+                              onClick={() => handlePrepareCancel(item.linkId)}
+                            >
+                              {busyAction === `prepare-cancel-${item.linkId}`
+                                ? "Simulating…"
+                                : "Cancel link"}
+                            </button>
+                          )}
+                      </div>
+
+                      {preparedCancel?.linkId === item.linkId && (
+                        <div className="ws-notice">
+                          <span className="nv-label">
+                            Confirm cancellation of #{item.linkId}
+                          </span>
+                          <div className="ws-row">
+                            <span>Estimated network fee</span>
+                            <strong>
+                              {formatXlm(preparedCancel.networkFeeStroops)} XLM
+                            </strong>
+                          </div>
+                          <div className="ws-actions">
+                            <button
+                              className="nv-button"
+                              type="button"
+                              disabled={!!busyAction}
+                              onClick={handleSignCancel}
+                            >
+                              {busyAction === `submit-cancel-${item.linkId}`
+                                ? "Submitting…"
+                                : "Sign & cancel link"}
+                            </button>
+                            <button
+                              className="nv-button"
+                              data-kind="outline"
+                              type="button"
+                              disabled={!!busyAction}
+                              onClick={() => setPreparedCancel(null)}
+                            >
+                              Keep open
+                            </button>
+                          </div>
+                        </div>
+                      )}
+                    </article>
+                  ))}
+                </div>
+              </section>
+            </div>
           </main>
         )}
       </div>
