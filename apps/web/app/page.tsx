@@ -6,6 +6,7 @@ import logo from "../design/novo.svg";
 import receipt from "../design/receipt.svg";
 import { Allocation, Popup, Rules, Start } from "./demo";
 import { Motion } from "./motion";
+import { Launch } from "./wallet";
 
 const features = [
   ["Early-bird pricing", "Reward clients who pay before the deadline."],
@@ -278,7 +279,7 @@ export default function Page() {
           <a href="#teams">Teams</a>
           <Pricing />
         </nav>
-        <Start label="Launch App" />
+        <Launch />
       </header>
       <main>
         <Hero />

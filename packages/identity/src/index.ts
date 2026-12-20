@@ -18,6 +18,38 @@ export function assertNetwork(network: string) {
 
 type Wallet = { account: string; network: string };
 
+// The browser must not ask for a signature on arbitrary server-supplied XDR.
+export function validateSignIn(
+  xdr: string,
+  wallet: Wallet,
+  signer: string,
+  domain: string,
+) {
+  assertNetwork(wallet.network);
+  const { tx, clientAccountID } = WebAuth.readChallengeTx(
+    xdr,
+    signer,
+    wallet.network,
+    domain,
+    domain,
+  );
+  const op = tx.operations[1];
+  const now = Math.floor(Date.now() / 1000);
+  if (
+    clientAccountID !== wallet.account ||
+    tx.memo.type !== "none" ||
+    tx.operations.length !== 2 ||
+    op?.type !== "manageData" ||
+    op.name !== "web_auth_domain" ||
+    tx.signatures.length !== 1 ||
+    !tx.timeBounds ||
+    Number(tx.timeBounds.minTime) > now ||
+    Number(tx.timeBounds.maxTime) <= now ||
+    Number(tx.timeBounds.maxTime) - Number(tx.timeBounds.minTime) > 300
+  )
+    throw new Error("Unexpected sign-in challenge");
+}
+
 function hex(bytes: Uint8Array) {
   return Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("");
 }

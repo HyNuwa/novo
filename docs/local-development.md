@@ -34,10 +34,26 @@ once. Set the following in the server shell, not in public client variables:
 - `NOVO_ORIGIN`: exact browser origin without a trailing slash. Use HTTPS except
   for local development on `http://127.0.0.1:3000` or localhost.
 - `NOVO_AUTH_SECRET`: a dedicated disposable Stellar server signing seed, never a payer key.
+- `NEXT_PUBLIC_NOVO_AUTH_SIGNER`: only the matching public **G** address, configured
+  before starting dev or building the web app. Never put a seed in a public variable.
+  Without this signer, Launch App displays a configuration notice.
 - `NOVO_LOCAL_DB_PASSWORD`: the local password above. `NOVO_DB_SCHEMA` selects an
   optional isolated schema (default `public`).
 
-Start with `pnpm dev`. POST JSON from the same origin and retain browser cookies.
+Start with `pnpm dev`. In **Launch App**, connect the Varial (formerly Freighter)
+desktop extension on Testnet. Confirm the account, hostname and sign-in purpose
+before signing. Connecting alone does not open the workspace. Novo checks the
+challenge against the configured public signer and shows only the verified
+account and workspace ID. There is no payment or mobile wallet flow here.
+
+The extension module exposes no change subscription. While the workspace is
+open, Novo reads live wallet state and checks the server session every 2.5 seconds
+and on focus. Changes between samples may be missed, especially in background tabs.
+Sign out before switching accounts. Closing the dialog also requests logout.
+If offline, the view closes but server revocation cannot be guaranteed until
+reconnection or session expiry. Reconnect to retry logout.
+
+POST JSON from the same origin and retain browser cookies.
 
 | Endpoint | Request | Success |
 | --- | --- | --- |
