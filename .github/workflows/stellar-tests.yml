@@ -1,0 +1,18 @@
+name: Stellar contract tests
+
+on: push
+
+permissions:
+  contents: read
+
+jobs:
+  contracts:
+    name: Soroban workspace
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - name: Test settlement and escrow contracts
+        run: cargo test --workspace --locked --manifest-path contracts/Cargo.toml
