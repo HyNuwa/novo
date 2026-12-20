@@ -1,0 +1,394 @@
+/* Novo · Receipt Grid. Import once. Scope the system to a .novo root. */
+.novo {
+  --paper: #f8f7f2;
+  --white: #ffffff;
+  --ink: #101012;
+  --ice: #ecf4ff;
+  --lime: #c4fa18;
+  --sky: #43baff;
+  --blue: #3169ed;
+  --coral: #fa6336;
+  --pink: #f17bd1;
+  --mint: #51f3ae;
+  --sans: "Helvetica Neue", Helvetica, Arial, sans-serif;
+  --serif: "Times New Roman", Times, serif;
+  --mono: "SFMono-Regular", Consolas, "Liberation Mono", monospace;
+  --caption: 0.875rem;
+  --body: 1rem;
+  --lead: 1.125rem;
+  --title: clamp(1.5rem, 3vw, 2rem);
+  --amount: clamp(1.75rem, 4vw, 3rem);
+  --heading: clamp(2rem, 4.4vw, 3.75rem);
+  --display: clamp(2.75rem, 7vw, 6rem);
+  --u1: 4px;
+  --u2: 8px;
+  --u3: 12px;
+  --u4: 16px;
+  --u5: 20px;
+  --u6: 24px;
+  --u8: 32px;
+  --u10: 40px;
+  --u12: 48px;
+  --u16: 64px;
+  --u20: 80px;
+  --radius-control: 6px;
+  --radius-panel: 16px;
+  --gutter: clamp(16px, 4vw, 64px);
+  --fast: 140ms;
+  --ease: cubic-bezier(0.2, 0.7, 0.2, 1);
+  font: 400 var(--body)/1.5 var(--sans);
+  -webkit-font-smoothing: antialiased;
+}
+
+.novo,
+.novo [data-surface] {
+  color-scheme: light;
+  --bg: var(--paper);
+  --panel: var(--white);
+  --text: var(--ink);
+  --muted: #57575c;
+  --line: #18181a;
+  --divider: #c5c5bf;
+  --action: var(--ink);
+  --on-action: white;
+  --ring: #134cd5;
+  --positive: #09623c;
+  --positive-bg: #d9fae7;
+  --pending: #754400;
+  --pending-bg: #fff1c4;
+  --danger: #9d2818;
+  --danger-bg: #ffe5df;
+  --quiet-bg: #e9e9ec;
+  background: var(--bg);
+  color: var(--text);
+}
+.novo [data-surface="white"] {
+  --bg: var(--white);
+  --panel: var(--paper);
+}
+.novo [data-surface="ice"] {
+  --bg: var(--ice);
+}
+.novo [data-surface="signal"] {
+  --bg: var(--lime);
+  --muted: #383d20;
+}
+.novo [data-surface="night"],
+.novo[data-surface="night"] {
+  color-scheme: dark;
+  --bg: #0e0e10;
+  --panel: #18181d;
+  --text: #fcfcfc;
+  --muted: #b2b3c0;
+  --line: #888994;
+  --divider: #3b3b44;
+  --action: var(--lime);
+  --on-action: var(--ink);
+  --ring: var(--sky);
+  --positive: #68edaa;
+  --positive-bg: #133329;
+  --pending: #ffd36b;
+  --pending-bg: #3e311a;
+  --danger: #ffab9a;
+  --danger-bg: #47221f;
+  --quiet-bg: #2a2a33;
+}
+.novo *,
+.novo *::before,
+.novo *::after {
+  box-sizing: border-box;
+}
+.novo :where(h1, h2, h3, p, figure) {
+  margin: 0;
+}
+.novo :where(button, input, select) {
+  font: inherit;
+}
+.novo :where(a) {
+  color: inherit;
+  text-underline-offset: 0.22em;
+}
+.novo :focus-visible {
+  outline: 3px solid var(--ring);
+  outline-offset: 4px;
+}
+.novo .nv-label {
+  font: 400 var(--caption)/1.4 var(--mono);
+  text-transform: uppercase;
+  letter-spacing: 0.025em;
+}
+.novo :is(.nv-display, .nv-heading, .nv-title, .nv-money) {
+  font-weight: 700;
+  line-height: 1.04;
+  letter-spacing: -0.055em;
+  text-wrap: balance;
+}
+.novo .nv-display {
+  font-size: var(--display);
+}
+.novo .nv-heading {
+  font-size: var(--heading);
+}
+.novo .nv-title {
+  font-size: var(--title);
+  letter-spacing: -0.04em;
+}
+.novo .nv-italic {
+  font: italic 400 1.05em/1 var(--serif);
+  letter-spacing: -0.055em;
+}
+.novo .nv-money {
+  font-size: var(--amount);
+  font-variant-numeric: tabular-nums lining-nums;
+  overflow-wrap: anywhere;
+}
+.novo .nv-muted {
+  color: var(--muted);
+}
+.novo .nv-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--u3);
+  min-height: 48px;
+  padding: var(--u3) var(--u5);
+  text-decoration: none;
+  text-align: center;
+  font-weight: 600;
+  line-height: 1.25;
+  border: 1px solid transparent;
+  border-radius: var(--radius-control);
+  color: var(--on-action);
+  background: var(--action);
+  cursor: pointer;
+  transition:
+    transform var(--fast) var(--ease),
+    background-color var(--fast) var(--ease);
+}
+.novo .nv-button[data-kind="outline"] {
+  color: var(--text);
+  border-color: currentColor;
+  background: transparent;
+}
+.novo .nv-button[data-shape="pill"] {
+  border-radius: 999px;
+}
+.novo .nv-button[data-shape="pixel"] {
+  --step: polygon(
+    0 10px,
+    5px 10px,
+    5px 5px,
+    10px 5px,
+    10px 0,
+    calc(100% - 10px) 0,
+    calc(100% - 10px) 5px,
+    calc(100% - 5px) 5px,
+    calc(100% - 5px) 10px,
+    100% 10px,
+    100% calc(100% - 10px),
+    calc(100% - 5px) calc(100% - 10px),
+    calc(100% - 5px) calc(100% - 5px),
+    calc(100% - 10px) calc(100% - 5px),
+    calc(100% - 10px) 100%,
+    10px 100%,
+    10px calc(100% - 5px),
+    5px calc(100% - 5px),
+    5px calc(100% - 10px),
+    0 calc(100% - 10px)
+  );
+  position: relative;
+  isolation: isolate;
+  border: none;
+  border-radius: 0;
+  background: none;
+}
+.novo .nv-button[data-shape="pixel"]::before,
+.novo .nv-button[data-shape="pixel"][data-kind="outline"]::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: var(--action);
+  clip-path: var(--step);
+  z-index: -1;
+}
+.novo .nv-button[data-shape="pixel"][data-kind="outline"]::after {
+  inset: 1.5px;
+  background: var(--bg);
+}
+.novo .nv-button:disabled {
+  color: var(--muted);
+  background: var(--quiet-bg);
+  cursor: not-allowed;
+}
+@media (hover: hover) {
+  .novo .nv-button:enabled:hover,
+  .novo a.nv-button:hover {
+    transform: translateY(-2px);
+  }
+}
+.novo .nv-button:active:not(:disabled) {
+  transform: translateY(1px);
+}
+.novo .nv-field {
+  width: 100%;
+  min-height: 48px;
+  padding: var(--u3);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-control);
+  background: var(--panel);
+  color: var(--text);
+  caret-color: var(--text);
+  font-variant-numeric: tabular-nums;
+}
+.novo .nv-field[aria-invalid="true"] {
+  border: 2px solid var(--danger);
+}
+.novo .nv-switch {
+  display: flex;
+  align-items: center;
+  gap: var(--u3);
+  min-height: 48px;
+  cursor: pointer;
+}
+.novo .nv-switch input {
+  appearance: none;
+  flex: none;
+  width: 44px;
+  height: 24px;
+  margin: 0;
+  padding: 2px;
+  border-radius: 99px;
+  color: var(--ink);
+  border: 1px solid;
+  background: #ceced4;
+  cursor: inherit;
+}
+.novo .nv-switch input:checked {
+  background: var(--lime);
+}
+.novo .nv-switch input::before {
+  content: "";
+  display: block;
+  width: 18px;
+  height: 18px;
+  border: 1px solid;
+  border-radius: 50%;
+  background: white;
+  transition: transform var(--fast) var(--ease);
+}
+.novo .nv-switch input:checked::before {
+  transform: translateX(20px);
+}
+.novo .nv-status {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--u2);
+  border-radius: 999px;
+  padding: var(--u1) var(--u3);
+  font-size: var(--caption);
+  font-weight: 600;
+  background: var(--quiet-bg);
+  color: var(--text);
+}
+.novo .nv-status::before {
+  content: "";
+  width: 8px;
+  height: 8px;
+  background: currentColor;
+  border-radius: 50%;
+}
+.novo .nv-status[data-state="success"] {
+  background: var(--positive-bg);
+  color: var(--positive);
+}
+.novo .nv-status[data-state="pending"] {
+  background: var(--pending-bg);
+  color: var(--pending);
+}
+.novo .nv-status[data-state="error"] {
+  background: var(--danger-bg);
+  color: var(--danger);
+}
+.novo .nv-status[data-state="held"] {
+  background: var(--lime);
+  color: var(--ink);
+}
+.novo .nv-panel {
+  border: 1px solid var(--line);
+  border-radius: var(--radius-control);
+  background: var(--panel);
+}
+.novo [data-surface="night"] .nv-panel {
+  border-color: var(--divider);
+  border-radius: var(--radius-panel);
+}
+.novo .nv-split {
+  display: flex;
+  overflow: hidden;
+  border: 1px solid var(--ink);
+  min-height: 44px;
+}
+.novo .nv-split > * {
+  min-width: 0;
+  padding: var(--u2);
+  color: var(--ink);
+  display: flex;
+  align-items: center;
+  font-weight: 600;
+}
+.novo .nv-split > :first-child {
+  background: var(--lime);
+}
+.novo .nv-split > :nth-child(2) {
+  background: var(--sky);
+  border-left: 1px solid var(--ink);
+}
+.novo .nv-pixel {
+  display: inline-block;
+  flex: none;
+  width: 20px;
+  height: 20px;
+  background: currentColor;
+  clip-path: polygon(
+    0 0,
+    25% 0,
+    25% 25%,
+    75% 25%,
+    75% 0,
+    100% 0,
+    100% 25%,
+    75% 25%,
+    75% 75%,
+    100% 75%,
+    100% 100%,
+    75% 100%,
+    75% 75%,
+    25% 75%,
+    25% 100%,
+    0 100%,
+    0 75%,
+    25% 75%,
+    25% 25%,
+    0 25%
+  );
+}
+@media (prefers-reduced-motion: reduce) {
+  .novo *,
+  .novo *::before,
+  .novo *::after {
+    transition: none !important;
+    animation: none !important;
+  }
+}
+@media (forced-colors: active) {
+  .novo .nv-switch input {
+    appearance: auto;
+  }
+  .novo .nv-button {
+    outline: 1px solid ButtonText;
+    color: ButtonText;
+  }
+  .novo .nv-button:focus-visible {
+    outline: 3px solid Highlight;
+  }
+}

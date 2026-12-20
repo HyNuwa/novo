@@ -1,0 +1,28 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 480 306" fill="none" role="img" aria-label="Novo sample receipt, 500 USDC distributed 70/30">
+ <defs>
+   <pattern id="dots" width="4" height="4" patternUnits="userSpaceOnUse"><circle cx="1.5" cy="1.5" r=".85" fill="#101012"/></pattern>
+   <pattern id="bars" width="14" height="16" patternUnits="userSpaceOnUse"><path d="M1 0V16M4 0V16M12 0V16" stroke="#101012"/><path d="M8 0V16" stroke="#101012" stroke-width="3"/></pattern>
+   <path id="ticket" d="M0 11H6V5H12V0H331V5H337V11H343V197H337V203H331V208H12V203H6V197H0Z"/>
+ </defs>
+ <g transform="rotate(-9 232 150) translate(41 60)" stroke="#101012" stroke-width="2">
+   <use href="#ticket" fill="#43baff"/>
+   <use href="#ticket" fill="url(#dots)"/>
+ </g>
+ <g transform="rotate(6 252 145) translate(88 40)" stroke="#101012" stroke-width="2">
+   <use href="#ticket" x="5" y="6" fill="#101012"/>
+   <use href="#ticket" fill="white"/>
+   <rect x="139" y="12" width="65" height="10" rx="5" fill="#c4fa18"/>
+   <path d="M16 72H327M16 151H327" stroke-width="1.5"/>
+   <rect x="237" y="46" width="85" height="15" fill="url(#bars)" stroke="none"/>
+   <rect x="19" y="166" width="211" height="26" fill="#c4fa18" stroke-width="1.25"/>
+   <rect x="230" y="166" width="93" height="26" fill="#43baff" stroke-width="1.25"/>
+   <g fill="#101012" stroke="none" font-family="Consolas, monospace" font-size="14">
+     <text x="19" y="59">NOVO / AGREEMENT #0042</text>
+     <text x="16" y="132" font-family="Arial, sans-serif" font-weight="700" font-size="49" letter-spacing="-2.6">500.00 USDC</text>
+     <text x="28" y="184">70% · 350.00</text><text x="246" y="184">30%</text>
+   </g>
+ </g>
+ <path fill="#fa6336" d="M41 24h10v10H41zm10 10h20v20H51zm20-10h10v10H71zM41 54h10v10H41zm30 0h10v10H71z"/>
+ <path fill="#3169ed" transform="translate(18 -5)" d="M410 246h10v10h-10zm10 10h20v20h-20zm20-10h10v10h-10zm-30 30h10v10h-10zm30 0h10v10h-10z"/>
+ <path stroke="#101012" stroke-width="4" d="M30 144v20m-10-10h20M425 22v20m-10-10h20"/>
+</svg>

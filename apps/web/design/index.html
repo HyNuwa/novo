@@ -1,0 +1,290 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Novo — Receipt Grid / Design system</title>
+    <link rel="stylesheet" href="novo.css" />
+    <link rel="stylesheet" href="specimen.css" />
+  </head>
+  <body class="novo" id="top">
+    <header class="mast">
+      <div class="wrap row">
+        <a class="brand" href="#top"
+          ><img src="novo.svg" width="138" height="44" alt="Novo"
+        /></a>
+        <nav aria-label="Design system">
+          <a href="#foundations">Foundations</a
+          ><a href="#components">Components</a><a href="#patterns">Patterns</a>
+        </nav>
+        <span class="nv-label">Design system / 01</span>
+      </div>
+    </header>
+    <main>
+      <section class="cover dots">
+        <div class="wrap duo">
+          <div>
+            <div class="nv-label">[ Novo payments · Receipt Grid ]</div>
+            <h1 class="nv-display">
+              Get paid<br /><span class="nv-italic">on your terms.</span>
+            </h1>
+            <div class="row actions">
+              <a class="nv-button" data-shape="pixel" href="#components"
+                >Explore the kit <span aria-hidden="true">↓</span></a
+              >
+              <a
+                class="nv-button"
+                data-shape="pixel"
+                data-kind="outline"
+                href="#patterns"
+                >Payment flows</a
+              >
+            </div>
+          </div>
+          <figure class="proof">
+            <img
+              src="receipt.svg"
+              width="480"
+              height="306"
+              alt="Illustrated 500 USDC receipt with a 70/30 split"
+            />
+            <figcaption class="nv-label">Fig 01 / Split receipt</figcaption>
+          </figure>
+        </div>
+      </section>
+      <section id="foundations" data-surface="white">
+        <div class="wrap">
+          <div class="ruler nv-label">
+            <span>[ 01 / Color ]</span><span>Palette · 10 inks</span>
+          </div>
+          <div class="swatches">
+            <div style="--chip: var(--paper)">Paper</div>
+            <div style="--chip: var(--white)">White</div>
+            <div style="--chip: var(--ink)">Ink</div>
+            <div style="--chip: var(--ice)">Ice</div>
+            <div style="--chip: var(--lime)">Lime</div>
+            <div style="--chip: var(--sky)">Sky</div>
+            <div style="--chip: var(--blue)">Cobalt</div>
+            <div style="--chip: var(--coral)">Coral</div>
+            <div style="--chip: var(--pink)">Pink</div>
+            <div style="--chip: var(--mint)">Mint</div>
+          </div>
+          <div class="ruler nv-label">
+            <span>[ 02 / Typography ]</span><span>Sans · Serif · Mono</span>
+          </div>
+          <div class="duo type">
+            <h2 class="nv-heading">
+              One link. Custom rules.<br /><span class="nv-italic"
+                >Instant splits.</span
+              >
+            </h2>
+            <div class="stack">
+              <div class="nv-label">Agreement #0042 / Testnet</div>
+              <div class="nv-money">2,400.00 USDC</div>
+              <p class="nv-muted">
+                Keep amounts upright. Reserve italics for the brand voice.
+              </p>
+            </div>
+          </div>
+        </div>
+      </section>
+      <section id="components">
+        <div class="wrap">
+          <div class="ruler nv-label">
+            <span>[ 03 / Components ]</span><span>Light · Testnet</span>
+          </div>
+          <div class="duo samples">
+            <div class="stack">
+              <h2 class="nv-title">Actions &amp; feedback</h2>
+              <div class="row actions">
+                <a class="nv-button" href="#preview"
+                  >Preview payment <span aria-hidden="true">→</span></a
+                ><a class="nv-button" data-kind="outline" href="#escrow"
+                  >View milestones</a
+                >
+              </div>
+              <label for="amount">Amount in USDC</label>
+              <input
+                class="nv-field"
+                id="amount"
+                inputmode="decimal"
+                value="0.00"
+                readonly
+                aria-invalid="true"
+                aria-describedby="amount-error"
+              />
+              <p id="amount-error" class="error">
+                Enter an amount greater than zero.
+              </p>
+              <div class="row actions">
+                <button class="nv-button" disabled>Publish link</button
+                ><span class="nv-muted">Disabled example</span>
+              </div>
+              <div class="row actions">
+                <span class="nv-status" data-state="success">Confirmed</span
+                ><span class="nv-status" data-state="pending">Pending</span>
+                <span class="nv-status" data-state="error">Disputed</span
+                ><span class="nv-status">Expired</span>
+              </div>
+            </div>
+            <article class="nv-panel" id="preview">
+              <h3 class="row card-head">
+                <i class="nv-pixel" aria-hidden="true"></i>New payment link
+              </h3>
+              <div class="stack pad">
+                <p class="nv-muted">Base price</p>
+                <div class="nv-money">500.00 USDC</div>
+                <label class="nv-switch"
+                  ><input type="checkbox" role="switch" checked />Early-bird
+                  price: 450.00 USDC</label
+                >
+                <p class="nv-muted">Before Jan 15, 2027 · 16:00 UTC</p>
+                <div class="rule"></div>
+                <p>Team allocation</p>
+                <div class="nv-split" aria-hidden="true">
+                  <div style="width: 70%">70%</div>
+                  <div style="width: 30%">30%</div>
+                </div>
+                <div class="row figures">
+                  <span>Ana · 70%</span
+                  ><strong
+                    ><span class="early">315</span
+                    ><span class="base">350</span> USDC</strong
+                  >
+                </div>
+                <div class="row figures">
+                  <span>Leo · 30%</span
+                  ><strong
+                    ><span class="early">135</span
+                    ><span class="base">150</span> USDC</strong
+                  >
+                </div>
+              </div>
+            </article>
+          </div>
+        </div>
+      </section>
+      <section id="patterns" data-surface="night" class="grid">
+        <div class="wrap">
+          <div class="ruler nv-label">
+            <span>[ 04 / Protected payment ]</span><span>Night · Testnet</span>
+          </div>
+          <div class="duo samples" id="escrow">
+            <div class="stack">
+              <h2 class="nv-heading">
+                Escrow that protects<br /><span class="nv-italic"
+                  >both sides.</span
+                >
+              </h2>
+              <p class="nv-muted">
+                The client reviews each delivery. Approving work and releasing
+                funds are separate actions.
+              </p>
+              <a
+                class="nv-button"
+                data-kind="outline"
+                data-shape="pill"
+                href="#checkout"
+                >Compare checkout <span aria-hidden="true">↓</span></a
+              >
+            </div>
+            <article class="nv-panel pad stack">
+              <h3 class="row figures">
+                <span>Website redesign</span><span>2,400 USDC</span>
+              </h3>
+              <p class="nv-muted">800 released · 1,600 held in escrow</p>
+              <div class="rule"></div>
+              <ol class="milestones">
+                <li>
+                  Wireframes · 800 USDC
+                  <span class="nv-status" data-state="success">Released</span>
+                </li>
+                <li>
+                  Visual design · 800 USDC
+                  <span class="nv-status" data-state="pending">In review</span>
+                </li>
+                <li>
+                  Development · 800 USDC <span class="nv-status">Locked</span>
+                </li>
+              </ol>
+              <details>
+                <summary class="nv-button">
+                  Review delivery <span aria-hidden="true">→</span>
+                </summary>
+                <p>
+                  Client review due Jan 22, 2027 at 16:00 UTC. An overdue review
+                  does not release funds.
+                </p>
+              </details>
+            </article>
+          </div>
+        </div>
+      </section>
+      <section data-surface="ice" id="checkout">
+        <div class="wrap">
+          <div class="ruler nv-label">
+            <span>[ 05 / Direct checkout ]</span><span>Ice · Testnet</span>
+          </div>
+          <h2 class="nv-heading">
+            Feels like an invoice.<br /><span class="nv-italic"
+              >Built for WhatsApp links.</span
+            >
+          </h2>
+          <article class="receipt pad stack">
+            <div class="row figures">
+              <strong>↗ Studio Norte</strong
+              ><span class="nv-label">Testnet</span>
+            </div>
+            <div class="rule"></div>
+            <div class="nv-money">450.00 USDC</div>
+            <span class="nv-status" data-state="success"
+              >Early price · Save 50 USDC</span
+            >
+            <p>
+              500 USDC from Jan 15, 2027 at 16:00 UTC.<br />Expires Jan 17, 2027
+              at 16:00 UTC.
+            </p>
+            <details>
+              <summary>View payment distribution</summary>
+              <p class="row figures">
+                <span>GAB…21Q · 70%</span><strong>315 USDC</strong>
+              </p>
+              <p class="row figures">
+                <span>GCL…46N · 30%</span><strong>135 USDC</strong>
+              </p>
+              <p class="nv-muted">
+                Sample addresses only. Live checkout must expose full
+                destinations.
+              </p>
+            </details>
+            <details>
+              <summary class="nv-button">Preview payment</summary>
+              <p>
+                Pay Studio Norte 450.00 USDC on Stellar Testnet. The team
+                receives 315.00 and 135.00 USDC. This preview does not request a
+                signature.
+              </p>
+            </details>
+            <p class="nv-muted fine">
+              Visual example only · No funds will move.
+            </p>
+          </article>
+        </div>
+      </section>
+    </main>
+    <footer data-surface="signal">
+      <div class="wrap row">
+        <strong class="nv-title">Get paid on your terms.</strong
+        ><a href="#top" class="nv-button" data-shape="pill">Back to top ↑</a>
+      </div>
+    </footer>
+    <script>
+      for (const chip of document.querySelectorAll(".swatches > div")) {
+        const hex = getComputedStyle(chip).getPropertyValue("--chip").trim();
+        const value = document.createElement("span");
+        value.textContent = hex.toUpperCase();
+        chip.append(value);
+      }
+    </script>
+  </body>
+</html>
