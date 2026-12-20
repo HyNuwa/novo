@@ -4,6 +4,14 @@ import { drizzle } from "drizzle-orm/postgres-js";
 import postgres, { type Sql } from "postgres";
 
 export {
+  createDatabaseClient,
+  parseDatabaseConfig,
+  type DatabaseClientOptions,
+  type DatabaseConfig,
+  type DatabaseSslMode,
+} from "./connection";
+
+export {
   directCheckoutStore,
   localDirectCheckoutStore,
   type DirectCheckoutStore,

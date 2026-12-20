@@ -1,26 +1,21 @@
-import { localProtectedEscrowStore, localWorkspaceStore } from "@novo/database";
+import { protectedEscrowStore, workspaceStore } from "@novo/database";
 import { createIdentity, signingKey } from "@novo/identity";
 import { NextRequest, NextResponse } from "next/server";
 import { createTestnetEscrowRpc } from "./protected-escrow";
 import { protectedEscrowRoutes } from "./protected-routes";
+import { getServerDb, readServerOrigin } from "./server-config";
 
 function configure() {
   const enabled = process.env.NOVO_PROTECTED_CHECKOUT_ENABLED === "true";
-  const { NOVO_ORIGIN, NOVO_AUTH_SECRET, NOVO_LOCAL_DB_PASSWORD } = process.env;
+  const { NOVO_AUTH_SECRET } = process.env;
   if (!enabled) {
     return null;
   }
-  if (!NOVO_ORIGIN || !NOVO_AUTH_SECRET || !NOVO_LOCAL_DB_PASSWORD) {
+  if (!NOVO_AUTH_SECRET) {
     throw new Error("Missing configuration");
   }
-  const url = new URL(NOVO_ORIGIN);
-  const local =
-    url.protocol === "http:" &&
-    ["localhost", "127.0.0.1"].includes(url.hostname);
-  if (url.origin !== NOVO_ORIGIN || (!local && url.protocol !== "https:")) {
-    throw new Error("Invalid origin");
-  }
-  const schema = process.env.NOVO_DB_SCHEMA;
+  const url = readServerOrigin();
+  const db = getServerDb();
   const defaultFeeAddress = process.env.NOVO_TESTNET_ESCROW_FEE_ADDRESS;
   return protectedEscrowRoutes({
     origin: url.origin,
@@ -28,10 +23,10 @@ function configure() {
     auth: createIdentity(
       signingKey(NOVO_AUTH_SECRET),
       url.hostname,
-      localWorkspaceStore(NOVO_LOCAL_DB_PASSWORD, schema),
+      workspaceStore(db),
     ),
     rpc: createTestnetEscrowRpc(),
-    escrow: localProtectedEscrowStore(NOVO_LOCAL_DB_PASSWORD, schema),
+    escrow: protectedEscrowStore(db),
     ...(defaultFeeAddress ? { defaultFeeAddress } : {}),
   });
 }

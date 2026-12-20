@@ -1,31 +1,26 @@
-import { localDirectCheckoutStore, localWorkspaceStore } from "@novo/database";
+import { directCheckoutStore, workspaceStore } from "@novo/database";
 import { createIdentity, signingKey } from "@novo/identity";
 import { NextRequest, NextResponse } from "next/server";
 import { createTestnetRpc } from "./direct-settlement";
+import { getServerDb, readServerOrigin } from "./server-config";
 import { workspaceLinksRoutes } from "./workspace-links-routes";
 
 function configure() {
-  const { NOVO_ORIGIN, NOVO_AUTH_SECRET, NOVO_LOCAL_DB_PASSWORD } = process.env;
-  if (!NOVO_ORIGIN || !NOVO_AUTH_SECRET || !NOVO_LOCAL_DB_PASSWORD) {
+  const { NOVO_AUTH_SECRET } = process.env;
+  if (!NOVO_AUTH_SECRET) {
     throw new Error("Missing configuration");
   }
-  const url = new URL(NOVO_ORIGIN);
-  const local =
-    url.protocol === "http:" &&
-    ["localhost", "127.0.0.1"].includes(url.hostname);
-  if (url.origin !== NOVO_ORIGIN || (!local && url.protocol !== "https:")) {
-    throw new Error("Invalid origin");
-  }
-  const schema = process.env.NOVO_DB_SCHEMA;
+  const url = readServerOrigin();
+  const db = getServerDb();
   return workspaceLinksRoutes({
     origin: url.origin,
     auth: createIdentity(
       signingKey(NOVO_AUTH_SECRET),
       url.hostname,
-      localWorkspaceStore(NOVO_LOCAL_DB_PASSWORD, schema),
+      workspaceStore(db),
     ),
     rpc: createTestnetRpc(),
-    store: localDirectCheckoutStore(NOVO_LOCAL_DB_PASSWORD, schema),
+    store: directCheckoutStore(db),
   });
 }
 

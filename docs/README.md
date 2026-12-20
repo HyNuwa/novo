@@ -8,7 +8,7 @@ Novo lets teams share a direct payment request or a protected milestone agreemen
 2. [Architecture, contracts and data](architecture.md) → [State transitions](states.md)
 3. [Threats and verification](verification.md) → [Pilot scorecard](pilot-scorecard.md) → [Delivery roadmap and open decisions](roadmap.md)
 
-[Product scope](scope.md) · [Glossary](../GLOSSARY.md) · [Market research](research.md) · [Integration research and pilot gates](research-mvp.md)
+[Product scope](scope.md) · [Glossary](../GLOSSARY.md) · [Market research](research.md) · [Integration research and pilot gates](research-mvp.md) · [Railway deployment](railway-deployment.md)
 
 ## Two walkthroughs
 

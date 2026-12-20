@@ -1,0 +1,30 @@
+FROM node:24-slim AS base
+WORKDIR /app
+RUN corepack enable && corepack prepare pnpm@10.32.1 --activate
+
+FROM base AS prod-deps
+COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
+COPY packages/database/package.json ./packages/database/
+COPY packages/domain/package.json ./packages/domain/
+COPY packages/identity/package.json ./packages/identity/
+COPY apps/web/package.json ./apps/web/
+COPY apps/worker/package.json ./apps/worker/
+RUN pnpm install --frozen-lockfile --ignore-scripts --prod
+
+FROM node:24-slim AS runner
+WORKDIR /app
+ENV NODE_ENV=production
+
+COPY package.json pnpm-workspace.yaml ./
+COPY --from=prod-deps /app/node_modules ./node_modules
+COPY --from=prod-deps /app/apps/worker/node_modules ./apps/worker/node_modules
+COPY --from=prod-deps /app/apps/web/node_modules ./apps/web/node_modules
+COPY --from=prod-deps /app/packages/database/node_modules ./packages/database/node_modules
+COPY --from=prod-deps /app/packages/identity/node_modules ./packages/identity/node_modules
+COPY packages ./packages
+COPY apps/worker ./apps/worker
+COPY apps/web/package.json ./apps/web/package.json
+COPY apps/web/lib/protected-escrow.ts ./apps/web/lib/protected-escrow.ts
+
+USER node
+CMD ["node", "apps/worker/src/run-reconcile.ts", "--watch"]

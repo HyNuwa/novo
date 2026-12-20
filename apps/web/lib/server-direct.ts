@@ -1,27 +1,15 @@
-import { localDirectCheckoutStore } from "@novo/database";
+import { directCheckoutStore } from "@novo/database";
 import { NextRequest, NextResponse } from "next/server";
 import { directRoutes } from "./direct-routes";
 import { createTestnetRpc } from "./direct-settlement";
+import { getServerDb, readServerOrigin } from "./server-config";
 
 function configure() {
-  const { NOVO_ORIGIN, NOVO_LOCAL_DB_PASSWORD } = process.env;
-  if (!NOVO_ORIGIN || !NOVO_LOCAL_DB_PASSWORD) {
-    throw new Error("Missing configuration");
-  }
-  const url = new URL(NOVO_ORIGIN);
-  const local =
-    url.protocol === "http:" &&
-    ["localhost", "127.0.0.1"].includes(url.hostname);
-  if (url.origin !== NOVO_ORIGIN || (!local && url.protocol !== "https:")) {
-    throw new Error("Invalid origin");
-  }
+  const url = readServerOrigin();
   return directRoutes({
     origin: url.origin,
     rpc: createTestnetRpc(),
-    store: localDirectCheckoutStore(
-      NOVO_LOCAL_DB_PASSWORD,
-      process.env.NOVO_DB_SCHEMA,
-    ),
+    store: directCheckoutStore(getServerDb()),
   });
 }
 

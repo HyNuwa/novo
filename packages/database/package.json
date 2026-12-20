@@ -4,6 +4,7 @@
   "type": "module",
   "exports": {
     ".": "./src/index.ts",
+    "./connection": "./src/connection.ts",
     "./direct": "./src/direct.ts",
     "./reconciliation": "./src/reconciliation.ts",
     "./escrow": "./src/escrow.ts",

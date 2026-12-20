@@ -1,29 +1,24 @@
-import { localSavedTeamsStore, localWorkspaceStore } from "@novo/database";
+import { savedTeamsStore, workspaceStore } from "@novo/database";
 import { createIdentity, signingKey } from "@novo/identity";
 import { NextRequest, NextResponse } from "next/server";
+import { getServerDb, readServerOrigin } from "./server-config";
 import { workspaceTeamsRoutes } from "./workspace-teams-routes";
 
 function configure() {
-  const { NOVO_ORIGIN, NOVO_AUTH_SECRET, NOVO_LOCAL_DB_PASSWORD } = process.env;
-  if (!NOVO_ORIGIN || !NOVO_AUTH_SECRET || !NOVO_LOCAL_DB_PASSWORD) {
+  const { NOVO_AUTH_SECRET } = process.env;
+  if (!NOVO_AUTH_SECRET) {
     throw new Error("Missing configuration");
   }
-  const url = new URL(NOVO_ORIGIN);
-  const local =
-    url.protocol === "http:" &&
-    ["localhost", "127.0.0.1"].includes(url.hostname);
-  if (url.origin !== NOVO_ORIGIN || (!local && url.protocol !== "https:")) {
-    throw new Error("Invalid origin");
-  }
-  const schema = process.env.NOVO_DB_SCHEMA;
+  const url = readServerOrigin();
+  const db = getServerDb();
   return workspaceTeamsRoutes({
     origin: url.origin,
     auth: createIdentity(
       signingKey(NOVO_AUTH_SECRET),
       url.hostname,
-      localWorkspaceStore(NOVO_LOCAL_DB_PASSWORD, schema),
+      workspaceStore(db),
     ),
-    teams: localSavedTeamsStore(NOVO_LOCAL_DB_PASSWORD, schema),
+    teams: savedTeamsStore(db),
   });
 }
 

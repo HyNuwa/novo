@@ -1,21 +1,13 @@
-import postgres from "postgres";
+import { createDatabaseClient } from "@novo/database/connection";
 import { inspectRetention } from "./retention.ts";
 import { runMonitor, settings, watch } from "./monitor.ts";
 
 const config = settings(process.env);
-const password = process.env.NOVO_LOCAL_DB_PASSWORD;
-if (!password) throw Error("Set NOVO_LOCAL_DB_PASSWORD for local PostgreSQL");
-const db = postgres({
-  host: "127.0.0.1",
-  port: 55432,
-  database: "novo",
-  username: "novo",
-  password,
-  connection: {
-    options: "-c search_path=novo_monitor -c statement_timeout=30000",
-  },
+const db = createDatabaseClient(process.env, {
+  schema: "novo_monitor",
   max: 1,
-  connect_timeout: 3,
+  connectTimeout: 5,
+  statementTimeoutMs: 30_000,
 });
 try {
   const cycle = () =>

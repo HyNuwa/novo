@@ -1,0 +1,53 @@
+FROM node:24-slim AS base
+WORKDIR /app
+RUN corepack enable && corepack prepare pnpm@10.32.1 --activate
+
+FROM base AS deps
+COPY package.json pnpm-lock.yaml pnpm-workspace.yaml tsconfig.json ./
+COPY packages/database/package.json ./packages/database/
+COPY packages/domain/package.json ./packages/domain/
+COPY packages/identity/package.json ./packages/identity/
+COPY apps/web/package.json ./apps/web/
+COPY apps/worker/package.json ./apps/worker/
+RUN pnpm install --frozen-lockfile --ignore-scripts
+
+FROM deps AS builder
+ARG NEXT_PUBLIC_NOVO_AUTH_SIGNER
+ENV NEXT_PUBLIC_NOVO_AUTH_SIGNER=$NEXT_PUBLIC_NOVO_AUTH_SIGNER
+ENV NEXT_TELEMETRY_DISABLED=1
+COPY assets ./assets
+COPY packages ./packages
+COPY apps/web ./apps/web
+RUN pnpm --filter @novo/web build
+
+FROM base AS prod-deps
+COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
+COPY packages/database/package.json ./packages/database/
+COPY packages/domain/package.json ./packages/domain/
+COPY packages/identity/package.json ./packages/identity/
+COPY apps/web/package.json ./apps/web/
+COPY apps/worker/package.json ./apps/worker/
+RUN pnpm install --frozen-lockfile --ignore-scripts --prod
+
+FROM node:24-slim AS runner
+WORKDIR /app
+ENV NODE_ENV=production
+ENV NEXT_TELEMETRY_DISABLED=1
+ENV HOSTNAME=0.0.0.0
+ENV PORT=3000
+
+COPY package.json pnpm-workspace.yaml ./
+COPY --from=prod-deps /app/node_modules ./node_modules
+COPY --from=prod-deps /app/apps/web/node_modules ./apps/web/node_modules
+COPY --from=prod-deps /app/apps/worker/node_modules ./apps/worker/node_modules
+COPY --from=prod-deps /app/packages/database/node_modules ./packages/database/node_modules
+COPY --from=prod-deps /app/packages/identity/node_modules ./packages/identity/node_modules
+COPY packages ./packages
+COPY apps/web/package.json ./apps/web/package.json
+COPY --from=builder --chown=node:node /app/apps/web/.next ./apps/web/.next
+COPY apps/worker/package.json ./apps/worker/package.json
+COPY apps/worker/src/migrate.ts apps/worker/src/migrate-lib.ts ./apps/worker/src/
+
+USER node
+EXPOSE 3000
+CMD ["node", "apps/web/node_modules/next/dist/bin/next", "start", "apps/web", "--hostname", "0.0.0.0"]

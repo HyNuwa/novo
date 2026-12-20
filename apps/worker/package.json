@@ -4,6 +4,7 @@
   "type": "module",
   "scripts": {
     "db:check": "node src/check-database.ts",
+    "db:migrate": "node src/migrate.ts",
     "monitor": "node src/check-retention.ts",
     "reconcile": "node src/run-reconcile.ts"
   },
