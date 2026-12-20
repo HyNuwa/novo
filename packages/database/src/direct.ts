@@ -78,6 +78,15 @@ export type DirectCheckoutStore = {
     network: string,
     txHash: string,
   ): Promise<PaymentAttemptRecord | undefined>;
+  listPendingAttempts(
+    network: string,
+    contractId: string,
+  ): Promise<PaymentAttemptRecord[]>;
+  getConfirmedAttemptTxHash(
+    network: string,
+    contractId: string,
+    onChainId: bigint,
+  ): Promise<string | undefined>;
 };
 
 type RawAttemptRow = {
@@ -400,6 +409,43 @@ export function directCheckoutStore(client: Sql): DirectCheckoutStore {
           AND tx_hash = ${txHash}
       `;
       return row ? mapAttempt(row) : undefined;
+    },
+
+    async listPendingAttempts(network, contractId) {
+      const rows = await client<RawAttemptRow[]>`
+        SELECT
+          network,
+          contract_id,
+          on_chain_id,
+          tx_hash,
+          payer,
+          authorized_price,
+          status,
+          ledger,
+          created_at,
+          updated_at
+        FROM payment_attempts
+        WHERE network = ${network}
+          AND contract_id = ${contractId}
+          AND status = 'pending'
+        ORDER BY created_at ASC
+        LIMIT 100
+      `;
+      return rows.map(mapAttempt);
+    },
+
+    async getConfirmedAttemptTxHash(network, contractId, onChainId) {
+      const [row] = await client<{ tx_hash: string }[]>`
+        SELECT tx_hash
+        FROM payment_attempts
+        WHERE network = ${network}
+          AND contract_id = ${contractId}
+          AND on_chain_id = ${onChainId.toString()}::bigint
+          AND status = 'confirmed'
+        ORDER BY updated_at DESC
+        LIMIT 1
+      `;
+      return row?.tx_hash;
     },
   };
 }

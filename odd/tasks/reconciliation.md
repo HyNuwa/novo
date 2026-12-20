@@ -12,9 +12,10 @@ Increment 3 (`F1–F4`, ADR-0003, ADR-0006, ADR-0008, ADR-0016): rebuildable ver
 ## Tasks
 
 - T1 · S1 · verified (76/76 tests, incl. 50-way PostgreSQL concurrency & rollback) · inline · PostgreSQL schema (`003_reconciliation.sql`), reconciliation store (`packages/database/src/reconciliation.ts`), and isolation/concurrency/scoping tests.
-- T2 · S2 · pending · inline · Checkpointed Stellar Testnet reconciliation worker (`apps/worker/src/reconcile.ts` + CLI + tests).
+- T2 · S2 · verified (79/79 tests, incl. isolated PostgreSQL) · inline · Checkpointed Stellar Testnet reconciliation worker (`apps/worker/src/reconcile.ts` + CLI + tests).
 - T3 · S3 · pending · inline · Authenticated dashboard activity, income breakdown, and in-app notifications UI + API routes.
 
 ## Log
 
 - L1. T1 verified: schema `003_reconciliation.sql` + `reconciliationStore` with schema-scoped `pg_advisory_xact_lock`, paid finality guard, transactional outbox, collaborator scoping, non-regressing cursor, and `bigint` text precision. Passed `pnpm typecheck`, `pnpm lint`, `prettier --check`, `pnpm test` (`14/14` files, `76/76` tests, 0 skipped), and `pnpm build`. Local commit only, no push.
+- L2. T2 verified: added subpath exports (`./direct`, `./reconciliation`) on `@novo/database`, `listPendingAttempts`/`getConfirmedAttemptTxHash` helpers, checkpointed `reconcileDirectSettlement` worker and native Node 24 CLI `run-reconcile.ts`. Verified `latestLedgerCloseTime` live shape from Testnet `getHealth()` and explicit narrowing for SDK v17 `GetHealthResponse`. Passed `pnpm typecheck`, `pnpm lint`, `prettier --check`, `pnpm test` (`15/15` files, `79/79` tests, 0 skipped), and `pnpm build`. Local commit only, no push.

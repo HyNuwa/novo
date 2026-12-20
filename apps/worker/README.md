@@ -32,3 +32,13 @@ Configure a private Telegram bot and a numeric destination chat where the bot ca
 Run `pnpm --filter @novo/worker monitor` for one live cycle. It contacts Stellar Testnet, writes history, delivers pending Telegram changes and pings Healthchecks. A successful check can still report retention alerts; the heartbeat measures execution, not contract health. RPC, database or Telegram failures trigger a failure ping when reachable. If startup or connectivity fails, a missing heartbeat is the fallback. Confirm the first ping arrived and test the external notification channel before relying on it.
 
 For automatic runs use `pnpm --filter @novo/worker monitor --watch` under a process supervisor on an always-on host. It runs immediately, then every six hours without overlapping scans. Stop with Ctrl+C. Alternatively schedule the one-shot command; never run both. Pending deliveries retry on the next cycle. No service is provisioned automatically.
+
+## Reconciliation
+
+Apply `packages/database/sql/001_identity.sql`, `002_direct_checkout.sql` and `003_reconciliation.sql` in the target PostgreSQL schema (`public` by default, or `NOVO_DB_SCHEMA`). Supply `NOVO_LOCAL_DB_PASSWORD` and run:
+
+```sh
+pnpm --filter @novo/worker reconcile
+```
+
+Each pass verifies the pinned Testnet contract and USDC asset, resolves pending `payment_attempts`, projects sequential link states into `verified_settlements` and `verified_credits` with transactional outbox notices, flags retention or missing-entry gaps without inventing rows, and advances `reconciliation_cursors`.

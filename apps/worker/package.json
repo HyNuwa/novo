@@ -4,9 +4,12 @@
   "type": "module",
   "scripts": {
     "db:check": "node src/check-database.ts",
-    "monitor": "node src/check-retention.ts"
+    "monitor": "node src/check-retention.ts",
+    "reconcile": "node src/run-reconcile.ts"
   },
   "dependencies": {
+    "@novo/database": "workspace:*",
+    "@novo/domain": "workspace:*",
     "@stellar/stellar-sdk": "17.5.0",
     "drizzle-orm": "0.45.4",
     "postgres": "3.4.7"

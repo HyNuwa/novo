@@ -78,6 +78,12 @@ importers:
 
   apps/worker:
     dependencies:
+      '@novo/database':
+        specifier: workspace:*
+        version: link:../../packages/database
+      '@novo/domain':
+        specifier: workspace:*
+        version: link:../../packages/domain
       '@stellar/stellar-sdk':
         specifier: 17.5.0
         version: 17.5.0
