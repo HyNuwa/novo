@@ -1197,6 +1197,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "novo-escrow-release"
+version = "0.0.0"
+dependencies = [
+ "soroban-sdk",
+]
+
+[[package]]
+name = "novo-escrow-resolution"
+version = "0.0.0"
+dependencies = [
+ "soroban-sdk",
+]
+
+[[package]]
 name = "novo-settlement"
 version = "0.0.0"
 dependencies = [

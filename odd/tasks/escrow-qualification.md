@@ -1,0 +1,20 @@
+# Escrow qualification · Increment 4
+
+Branch `feat/escrow-qualification` from `943835f` · direct pinned Trustless Work V2 WASM (`3d9241655390f03c80536a2ef29dc350fb6c50f4d29dec380c366ab7ec24263c`), Circle Testnet USDC (`GBBD47IF6LWK7P7MDEVSCWR7DPUWV3NY3DTQEVFL4NAT4AQH3ZLLFLA5` / SAC `CBIELTK6YBZJU5UP2WWQEUCYKLPU6AUNZ2BQ4WWFEIE3USCIHMXQDAMA`).
+
+## Specs
+
+- S1. Configurable `novo-escrow-release` and `novo-escrow-resolution` route contracts matching the live Trustless Work V2 Testnet ABI, enforcing distinct roles, immutable 2–16 milestone allocations (`1–16` unique recipients totaling `10,000` bps each), overflow-safe rounding, exact expected-net guards, zero residual balance, atomic rollback on failure, and excess-fund return to client (`ADR-0015`, `escrow-milestones`).
+- S2. Live Testnet Circle USDC qualification against the pinned Trustless Work V2 WASM covering checklist items 1–4, 6, and 7 from `docs/research-mvp.md`, recorded with redacted ledger evidence in `docs/testnet-evidence.md`.
+- S3. Protected checkout remains disabled until checklist item 5 (named independent resolver, arbitration policy, and lock-risk exit) is accepted.
+
+## Tasks
+
+- T1 · S1 · verified (33/33 Rust tests; release 8,591 B, resolution 10,179 B) · inline · Configurable `contracts/escrow-release` and `contracts/escrow-resolution` contracts, unit/auth/rollback tests, and optimized WASM builds (`< 128 KB`).
+- T2 · S2 · pending · inline · Live Testnet Circle USDC deployment and qualification rehearsal for Checks 1–4, 6, and 7 (requires explicit user authorization before sending transactions).
+- T3 · S3 · pending · inline · Update `docs/testnet-evidence.md` and record open Check 5 gate before starting Increment 5.
+
+## Log
+
+- L0. Verified live Trustless Work V2 ABI on Testnet (`CA5EZMDTKXIXDFK4D5YP4ZXKHRN2KVZKF5PSCAS353ZE4E4TGUUSYVRH`) with `stellar 30.1.0`; user selected pinned WASM qualification over the hosted REST API.
+- L1. T1 verified: added `novo-escrow-release` (`8,591` B, SHA-256 `0e402fe5f8ef83cfe45174f00a75cd0d0dac50acea2f5b82aadcadb42789fd79`, `12/12` tests) and `novo-escrow-resolution` (`10,179` B, SHA-256 `0b03e8dbdeca60a892e961222f19e9094e66121202d89a36a942152466e28c99`, `9/9` tests). Existing `novo-settlement` stayed green (`12/12` tests) and byte-identical (`10,017` B, `eb3e79d43e816ed9332e65e084d5d364f79e0930d26c860387700580d36abc96`). Local branch commit only; live Testnet deployment awaits user authorization.
