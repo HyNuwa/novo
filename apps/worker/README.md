@@ -6,6 +6,29 @@ Remaining lifetime is measured in ledgers. Warn below half the network minimum p
 
 ## Local history
 
-Apply `apps/worker/monitor.sql` once in a dedicated local PostgreSQL schema before enabling the monitor. The script creates two new tables and a partial index; it does not alter identity tables. Each scan records a snapshot, including outages (ledger 0 means unavailable), and enqueues status changes in the same transaction. A failed scan preserves open incidents. An overlapping scan fails rather than replacing a newer snapshot.
+Apply `apps/worker/monitor.sql` once in a dedicated local PostgreSQL schema named `novo_monitor` before enabling the monitor. The script creates two new tables and a partial index; it does not alter identity tables. Each scan records a snapshot, including outages (ledger 0 means unavailable), and enqueues status changes in the same transaction. A failed scan preserves open incidents. An overlapping scan fails rather than replacing a newer snapshot.
 
 Delivery is ordered and at least once. Failed messages stay pending for the next run. A crash after Telegram accepts a message but before PostgreSQL commits can cause a duplicate. Repeated identical observations do not enqueue additional messages.
+
+## Operator setup (not enabled by installation)
+
+Use Node 24 and the local Novo database on loopback port 55432. As the local database owner, run the following once in psql from the repository root, with errors stopping the transaction:
+
+```sql
+\set ON_ERROR_STOP on
+BEGIN;
+CREATE SCHEMA novo_monitor AUTHORIZATION novo;
+SET LOCAL search_path = novo_monitor;
+\i apps/worker/monitor.sql
+COMMIT;
+```
+
+Configure a private Telegram bot and a numeric destination chat where the bot can send messages. Create a separate Healthchecks.io check with a six-hour period, a 30-minute grace period and an independent alert channel such as email. Use the UUID from its hc-ping.com URL. Supply these variables securely in the worker process only, never in the web client or version control:
+
+- `NOVO_LOCAL_DB_PASSWORD`
+- `NOVO_TELEGRAM_TOKEN` and `NOVO_TELEGRAM_CHAT_ID`
+- `NOVO_HEALTHCHECKS_ID` (UUID only)
+
+Run `pnpm --filter @novo/worker monitor` for one live cycle. It contacts Stellar Testnet, writes history, delivers pending Telegram changes and pings Healthchecks. A successful check can still report retention alerts; the heartbeat measures execution, not contract health. RPC, database or Telegram failures trigger a failure ping when reachable. If startup or connectivity fails, a missing heartbeat is the fallback. Confirm the first ping arrived and test the external notification channel before relying on it.
+
+For automatic runs use `pnpm --filter @novo/worker monitor --watch` under a process supervisor on an always-on host. It runs immediately, then every six hours without overlapping scans. Stop with Ctrl+C. Alternatively schedule the one-shot command; never run both. Pending deliveries retry on the next cycle. No service is provisioned automatically.

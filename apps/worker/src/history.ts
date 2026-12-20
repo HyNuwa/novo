@@ -15,9 +15,7 @@ export async function observe(
   scan: (lastId: number) => Promise<Report>,
 ) {
   return db.begin(async (sql) => {
-    const [lock] =
-      await sql`select pg_try_advisory_xact_lock(638021,1) as acquired`;
-    if (!lock?.acquired) throw Error("Another scan is running");
+    await sql`lock table settlement_checks in share update exclusive mode nowait`;
     const [row] = await sql<
       { report: Report }[]
     >`select report from settlement_checks order by id desc limit 1`;

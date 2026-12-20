@@ -10,6 +10,14 @@ describe.skipIf(!process.env.NOVO_LOCAL_DB_PASSWORD)("monitor history", () => {
       await readFile(new URL("../monitor.sql", import.meta.url), "utf8"),
     );
   });
+  test("rejects an overlapping scan of the same history", async () => {
+    await pg.begin(async (sql) => {
+      await sql`lock table settlement_checks in share update exclusive mode`;
+      await expect(observe(pg, async () => {})).rejects.toMatchObject({
+        code: "55P03",
+      });
+    });
+  });
   test("deduplicates incidents, preserves unresolved issues across outages and retries pending messages", async () => {
     const report = {
       ledger: 123,

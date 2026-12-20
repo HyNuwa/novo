@@ -3,7 +3,8 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "db:check": "node src/check-database.ts"
+    "db:check": "node src/check-database.ts",
+    "monitor": "node src/check-retention.ts"
   },
   "dependencies": {
     "@stellar/stellar-sdk": "17.5.0",
