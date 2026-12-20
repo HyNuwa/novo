@@ -15,6 +15,21 @@ export {
   type SaveLinkMetadataInput,
 } from "./direct";
 
+export {
+  reconciliationStore,
+  localReconciliationStore,
+  type ApplyVerifiedSettlementInput,
+  type DashboardActivityItem,
+  type DashboardCreditView,
+  type DashboardSummary,
+  type NotificationKind,
+  type ReconciliationCursor,
+  type ReconciliationStore,
+  type SettlementProjectionStatus,
+  type VerifiedCreditInput,
+  type WorkspaceNotification,
+} from "./reconciliation";
+
 export function localWorkspaceStore(password: string, schema = "public") {
   if (!/^[a-z][a-z0-9_]{0,62}$/.test(schema))
     throw new Error("Invalid workspace schema");
