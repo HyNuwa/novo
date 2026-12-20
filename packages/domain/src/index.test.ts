@@ -7,6 +7,26 @@ const schedule = {
   expiresAt: 200n,
 };
 
+test("only direct link creation caps the split at 16 destinations", () => {
+  const recipients = Array.from({ length: 16 }, (_, i) => ({
+    address: String(i),
+    bps: 625n,
+  }));
+  const link = new LocalPaymentLink(schedule, recipients);
+  const addresses = recipients.map(({ address }) => address);
+  expect(link.settlePayment(99n, 450n, new Set(addresses))).toEqual(
+    addresses.map((address, i) => ({ address, amount: i === 0 ? 30n : 28n })),
+  );
+
+  const larger = [
+    ...recipients.slice(0, 15),
+    { address: "15", bps: 325n },
+    { address: "16", bps: 300n },
+  ];
+  expect(calculateSplit(450n, larger)).toHaveLength(17);
+  expect(() => new LocalPaymentLink(schedule, larger)).toThrow("Invalid split");
+});
+
 test("the early price ends at the exact cutoff", () => {
   expect(calculatePrice(schedule, 99n)).toBe(450n);
   expect(calculatePrice(schedule, 100n)).toBe(500n);

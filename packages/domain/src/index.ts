@@ -60,6 +60,8 @@ export function calculateSplit(
   return credits;
 }
 
+const maxDirectRecipients = 16;
+
 type Credit = Readonly<{ address: string; amount: bigint }>;
 type LinkState =
   | { readonly status: "open" | "cancelled" }
@@ -73,6 +75,8 @@ export class LocalPaymentLink {
   readonly #recipients: readonly Recipient[];
 
   constructor(schedule: PriceSchedule, recipients: readonly Recipient[]) {
+    if (recipients.length > maxDirectRecipients)
+      throw new Error("Invalid split");
     this.#schedule = structuredClone(schedule);
     this.#recipients = structuredClone(recipients);
     validateSchedule(this.#schedule);
