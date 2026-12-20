@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 44 44" role="img" aria-label="Novo">
+  <rect width="44" height="44" rx="6" fill="#101012"/>
+  <defs>
+    <path id="arrow" d="M0 0H6V4H10V8H14V12H18V16H22V20H26V24H22V28H18V32H14V36H10V40H6V44H0V40H4V36H8V32H12V28H16V24H20V20H16V16H12V12H8V8H4V4H0Z"/>
+  </defs>
+  <g transform="translate(9 6) scale(.72)">
+    <use href="#arrow" x="10" fill="#678af8"/>
+    <use href="#arrow" x="5" fill="#ff94ca"/>
+    <use href="#arrow" x="0" fill="#51f3ae"/>
+  </g>
+</svg>

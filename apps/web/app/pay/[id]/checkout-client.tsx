@@ -558,24 +558,28 @@ export function DirectCheckout({ linkId }: { linkId: string }) {
             </div>
 
             <div className="dc-meta">
-              {link.early && (
-                <div className="dc-meta-row">
-                  <span className="nv-muted">Early-bird cutoff</span>
-                  <strong>{formatTimestamp(link.early.cutoff)}</strong>
-                </div>
+              {link.state.status !== "paid" && (
+                <>
+                  {link.early && (
+                    <div className="dc-meta-row">
+                      <span className="nv-muted">Early-bird cutoff</span>
+                      <strong>{formatTimestamp(link.early.cutoff)}</strong>
+                    </div>
+                  )}
+                  {link.early && link.window === "early" && (
+                    <div className="dc-meta-row">
+                      <span className="nv-muted">Price after cutoff</span>
+                      <strong>
+                        {formatDecimalStroops(link.base)} {link.assetSymbol}
+                      </strong>
+                    </div>
+                  )}
+                  <div className="dc-meta-row">
+                    <span className="nv-muted">Expires</span>
+                    <strong>{formatTimestamp(link.expiresAt)}</strong>
+                  </div>
+                </>
               )}
-              {link.early && link.window === "early" && (
-                <div className="dc-meta-row">
-                  <span className="nv-muted">Price after cutoff</span>
-                  <strong>
-                    {formatDecimalStroops(link.base)} {link.assetSymbol}
-                  </strong>
-                </div>
-              )}
-              <div className="dc-meta-row">
-                <span className="nv-muted">Expires</span>
-                <strong>{formatTimestamp(link.expiresAt)}</strong>
-              </div>
               <div className="dc-meta-row">
                 <span className="nv-muted">Novo fee</span>
                 <strong>0.00 {link.assetSymbol}</strong>

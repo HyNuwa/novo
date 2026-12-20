@@ -35,6 +35,8 @@
 .novo .ws-brand {
   display: inline-flex;
   align-items: center;
+  min-height: 44px;
+  touch-action: manipulation;
 }
 
 .novo .ws-brand img {
@@ -168,6 +170,10 @@
 .novo .ws-link-card:first-child {
   border-top: 0;
   padding-top: 0;
+}
+
+.novo .ws-page .nv-button {
+  touch-action: manipulation;
 }
 
 .novo .ws-actions {
