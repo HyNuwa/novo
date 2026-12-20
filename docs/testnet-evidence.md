@@ -45,3 +45,85 @@ Stellar Testnet, disposable accounts, native test XLM, zero platform fee. Same e
 The second allocation was 4.5 gross to the team and 1.5 gross to the client. Both routes ended at zero. The first milestone was released; the second was resolved, not released.
 
 **Simulation only:** direct client release, claiming the route's authority without its invocation, a different caller without client authorization, an oversized second credit and replay of the first release failed. These probes do not establish exhaustive bypass resistance or rollback on a submitted failure. No USDC, variable allocations, real arbitration or production deployment was tested.
+
+## Experiment 3 · Circle Testnet USDC qualification · 2026-12-20
+
+Qualified the pinned Trustless Work V2 multi-release WASM directly against Circle Testnet USDC and Novo's two configurable route contracts (`novo-escrow-release`, `novo-escrow-resolution`), covering Checks 1–4, 6 and 7 from [research-mvp.md](research-mvp.md). Disposable keys were kept in Windows Credential Manager (`--secure-store`); no seeds or bearer tokens were stored in the repository.
+
+### Pinned artifacts
+
+- Network: `Test SDF Network ; September 2015` (protocol `30`).
+- Asset: Circle Testnet USDC issuer `GBBD47IF6LWK7P7MDEVSCWR7DPUWV3NY3DTQEVFL4NAT4AQH3ZLLFLA5`, SAC `CBIELTK6YBZJU5UP2WWQEUCYKLPU6AUNZ2BQ4WWFEIE3USCIHMXQDAMA` (7 decimals).
+- Trustless Work V2 WASM SHA-256: `3d9241655390f03c80536a2ef29dc350fb6c50f4d29dec380c366ab7ec24263c`.
+- `novo_escrow_release.wasm` (`8,591` B) SHA-256: `0e402fe5f8ef83cfe45174f00a75cd0d0dac50acea2f5b82aadcadb42789fd79`, uploaded in [228030d9...](https://stellar.expert/explorer/testnet/tx/228030d9f5cfe252cf82e46c0871edaded3c17e15a52677fa752ec9be3f3a014).
+- `novo_escrow_resolution.wasm` (`10,179` B) SHA-256: `0b03e8dbdeca60a892e961222f19e9094e66121202d89a36a942152466e28c99`, uploaded in [e08222cc...](https://stellar.expert/explorer/testnet/tx/e08222cceacb71f146098e2a8c3b8500e09b2d5d2aa3d19746da1dc4c3482874).
+- Fee sink trustline tx: [00083f47...](https://stellar.expert/explorer/testnet/tx/00083f47d6b7cd4d28ba98d5764abb92159a8c002eac5ca5625b1d4795b3700f).
+- Role accounts: deployer/admin/platform (`GDULIFZ...`), client/approver (`GAWXSJV...`), provider/recipient 1 (`GALLRZR...`), collaborator/recipient 2 (`GCEYK3X...`), independent resolver (`GDMOUXY...`), isolated fee sink (`GAT2U52...`), initially untrusted recipient (`GAKXQSO...`).
+
+### Escrow A · 4.00 USDC (1.60 [70/30] + 2.40 [60/40]) + 0.20 excess
+
+| Component | Contract | Deploy tx (ledger) |
+| --- | --- | --- |
+| Escrow A | `CA4N6S3325DIVEO5WNWTHRJGEZHMDHGYJMQAYNMSUVP4SNQBCXLZ6MRW` | [dfdccd21...](https://stellar.expert/explorer/testnet/tx/dfdccd2139b2bd397a0301cd03cc1996c5e7224f9d0224d37f3be377bd5435ac) (`6353461`) |
+| Release A | `CBLOMNZ3RMMYDB4JKZKZEWW2KSA3CVA23K47LRCCOG7YYXBHA5R4GYI3` | [a8c7999e...](https://stellar.expert/explorer/testnet/tx/a8c7999ec17d5ef8b77eff2a041a7a465424c1e44c9fafde55ecb0eb35f225f4) (`6353463`) |
+| Resolution A | `CAGKUV4F5LMUMVKLKBZNIKM5TYCNNMB5KSM6J33BG3I744EC3BR33LGA` | [2847ad5b...](https://stellar.expert/explorer/testnet/tx/2847ad5bd354c8ba993e81c3617a2e4cfc9a92ad5ead2b315894078e1c968db1) (`6353464`) |
+
+| Ledger | Action | Tx | Confirmed USDC delta |
+| --- | --- | --- | --- |
+| `6353469` | Initialize (`platform_fee: 0`, USDC SAC, disjoint routes) | [83087641...](https://stellar.expert/explorer/testnet/tx/8308764144c4aa652fd5cc354288e55d2535e260a5da1135273d136912a81448) | `0` |
+| `6353517` | Partial deposit | [ac46ecdc...](https://stellar.expert/explorer/testnet/tx/ac46ecdc499513e45bb75ab5f2c1ecd2bec2c741596d87955604ce71daad48ca) | Client `-1.60`, Escrow A `+1.60` |
+| `6353523` | Remaining deposit | [a02ea583...](https://stellar.expert/explorer/testnet/tx/a02ea583b66ab3e391d50c63ce52a4c85b8368bd16e186999513e7a780054c93) | Client `-2.40`, Escrow A `+2.40` (`4.00` held) |
+| `6353526` | External excess transfer | [3cecd9f4...](https://stellar.expert/explorer/testnet/tx/3cecd9f4d1f40dd34ba997a04350bbb7fc3daaba2df7050772faf6bbac21472f) | Client `-0.20`, Escrow A `+0.20` (`4.20` held) |
+| `6353530` | Deliver milestones 0 and 1 | [2d328a17...](https://stellar.expert/explorer/testnet/tx/2d328a17e62b76be4c01c0639b4993823affa575f3cb5537626093fe62a1d03d) | `0` |
+| `6353533` | Approve milestone 0 | [cf370f17...](https://stellar.expert/explorer/testnet/tx/cf370f17694c45a6fadc14d69bf456e1845535bd6d98f687751e8ffae0ad5ee6) | `0` |
+| `6353536` | Release milestone 0 (`70/30`, `0.3%` fee) | [36518f7a...](https://stellar.expert/explorer/testnet/tx/36518f7adbc6f05a688b1d3f925b32d2d57cd919c70eeebd21e9d5aeae4c3f8f) | Escrow A `-1.60`, Provider `+1.11664`, Collab `+0.47856`, Fee `+0.0048`, Release A `0` |
+| `6353539` | Dispute milestone 1 (provider only, client offline) | [5c4b1636...](https://stellar.expert/explorer/testnet/tx/5c4b1636e6bf986717f7f194b59e6bf67cbae19ff25cad153655f6dfb2cda790) | `0` |
+| `6353544` | Resolve milestone 1 (`0.60` client / `1.80` team gross, `60/40`) | [80ae9af4...](https://stellar.expert/explorer/testnet/tx/80ae9af4891c8653a8d596c973628576102f793702ce7f26be4cdef69270ca8f) | Escrow A `-2.40`, Client `+0.5982`, Provider `+1.07676`, Collab `+0.71784`, Fee `+0.0072`, Resolution A `0` |
+| `6353549` | Withdraw excess (`0.20` gross) | [734b6392...](https://stellar.expert/explorer/testnet/tx/734b6392ff4cf44d7c70fc053fd77f5399853688863921dd6e241e170ae6e872) | Escrow A `-0.20`, Client `+0.1994`, Fee `+0.0006`, Resolution A `0` |
+
+Escrow A ending balances: Escrow A `0`, Release A `0`, Resolution A `0`, isolated fee sink `0.0126 USDC` (`126,000` stroops = `48,000 + 72,000 + 6,000`). Network XLM fees are separate.
+
+### Escrow B · 1.00 USDC (0.50 [70/30 w/ missing trustline] + 0.50 [60/40 full refund])
+
+| Component | Contract | Deploy tx (ledger) |
+| --- | --- | --- |
+| Escrow B | `CAICF7VIL6LML5ZMIM43CWJFSFHCIKORW2HWXSNONB6SU3M7ETJENMUN` | [6b744a81...](https://stellar.expert/explorer/testnet/tx/6b744a81e0ea14a27c544d10df0cfbc99a7f625b688d05a5a79fdc429be97cd8) (`6353552`) |
+| Release B | `CCJEYFNERJ4VE76L5KV7GIF7LJ6TJZD5IDIP47WAYQWANUD2PH5PHDLZ` | [48f8f62d...](https://stellar.expert/explorer/testnet/tx/48f8f62d91ddd438ae9a2d72e544818d1030a8b12f5516ad299fdb3217a2f84c) (`6353553`) |
+| Resolution B | `CAYCD75BYARPDETOG6HU6SBAY76T26WCPD2DJX5DYH75FWDXGXFZHYK6` | [9a95ca97...](https://stellar.expert/explorer/testnet/tx/9a95ca974b23d9ebb64dcdb551bffadc1b96258364cbdb81ef711d679b3b2497) (`6353555`) |
+
+| Ledger | Action | Tx | Confirmed USDC delta |
+| --- | --- | --- | --- |
+| `6353556` | Initialize (`platform_fee: 0`, USDC SAC, disjoint routes) | [b83144aa...](https://stellar.expert/explorer/testnet/tx/b83144aa75174fc0eed1706b4e731a1c50f362a17bf91d01bc28478c3aa710ab) | `0` |
+| `6353558` | Fund full deposit | [23083e36...](https://stellar.expert/explorer/testnet/tx/23083e36ba4c21c29770bcdf1170c1081c7523ddd8d4b5b63851781e2b30e815) | Client `-1.00`, Escrow B `+1.00` |
+| `6353559` | Deliver milestones 0 and 1 | [84fa439b...](https://stellar.expert/explorer/testnet/tx/84fa439b33aa802700d472ca1c5fe6e6612116d5c690dbe488b2f215f3a8760d) | `0` |
+| `6353561` | Approve milestone 0 | [bb1ac0e3...](https://stellar.expert/explorer/testnet/tx/bb1ac0e39d10f0d1f86756cb4f0ce3287998a0bf3a5004e3525e3e155f7e3ac4) | `0` |
+| — | Attempt release milestone 0 without `notrust` USDC trustline | Rejected (`Error(Contract, #13)`) | `0` deltas; `released = false`, `1.00` remained held |
+| `6353565` | Add USDC trustline to `notrust` | [34fd2851...](https://stellar.expert/explorer/testnet/tx/34fd28516992bf0e34a52c25697c09580cd4b54f9feb838fe5ef3f1243036952) | `0` |
+| `6353568` | Retry release milestone 0 (`70/30`, `0.3%` fee) | [32862748...](https://stellar.expert/explorer/testnet/tx/32862748cd31080dc56d3e4dbf1d1d1fc14c7212dad352dd037b19f9957655ed) | Escrow B `-0.50`, Provider `+0.34895`, Notrust `+0.14955`, Fee `+0.0015`, Release B `0` |
+| `6353574` | Approve milestone 1 (unreleased) | [08a69c49...](https://stellar.expert/explorer/testnet/tx/08a69c493b1fafe558fc79cf48da19f66e7dcff891beadc903add4959e7b97db) | `0` |
+| `6353578` | Dispute milestone 1 after approval (provider only, client offline) | [25d97e8f...](https://stellar.expert/explorer/testnet/tx/25d97e8fb32e52b98014c3eee39ccf79aee71f797c235ef574d8f13b72c36ce5) | `0` |
+| `6353582` | Resolve milestone 1 (full refund `0.50` client / `0` team) | [79106b57...](https://stellar.expert/explorer/testnet/tx/79106b57a25222d1e583a6fce8c96d82f2acffff64c835b672e6b0da146078a0) | Escrow B `-0.50`, Client `+0.4985`, Fee `+0.0015`, zero team transfers, Resolution B `0` |
+
+Escrow B ending balances: Escrow B `0`, Release B `0`, Resolution B `0`, cumulative isolated fee sink `0.0156 USDC` (`156,000` stroops = `126,000 + 15,000 + 15,000`).
+
+### Negative, bypass and post-funding mutability probes
+
+| Probe | Result |
+| --- | --- |
+| `manage_milestones` by `admin` after funding | Rejected `Error(Contract, #47)` (`MilestoneUpdateNotAllowedWithFunds`) |
+| `update_escrow` mutating `roles.dispute_resolvers`, `roles.release_signers`, `roles.approvers`, `platform_fee`, `trustline.address`, or `title` | Rejected `Error(Contract, #9)` (`EscrowPropertiesMismatch`) |
+| `update_escrow` with unchanged top-level fields and altered `milestones[0].receiver` | Returned `0` (`ChgEsc`) while silently preserving the original `receiver` (`CBLOMNZ3...`) unchanged |
+| `withdraw_excess` while milestones are open | Rejected `Error(Contract, #5)` |
+| `ReleaseRouteA.release` before approval | Rejected `Error(Contract, #7)` (`EscrowNotCompleted`) |
+| Direct `EscrowA.release_funds` bypassing route | Rejected `Error(Contract, #2)` (`OnlyReleaseSignerCanReleaseEarnings`) |
+| `EscrowA.approve_and_release_milestones` bypass | Rejected `Error(Contract, #50)` (`SignerMustBeApproverAndReleaseSigner`) |
+| Duplicate `ReleaseRouteA.release(0)` | Rejected `Error(Contract, #3)` (`Closed`) |
+| `ReleaseRouteA.release(1)` during dispute | Rejected `Error(Contract, #3)` (`EscrowOpenedForDisputeResolution`) |
+| Direct `EscrowA.resolve_dispute` bypassing route | Rejected `Error(Contract, #25)` (`OnlyDisputeResolverCanExecuteThisFunction`) |
+| `ResolutionRouteA.resolve(1)` with off-by-1 `expected_team_net` | Rejected `Error(Contract, #5)` (`AmountMismatch`) |
+| Duplicate `ResolutionRouteA.resolve(1)` | Rejected `Error(Contract, #3)` (`Closed`) |
+| `ReleaseRouteB.release(0)` with missing recipient USDC trustline | Rejected `Error(Contract, #13)` (`trustline entry is missing`); zero balance change, retry succeeded |
+
+**Qualification notes:** `stellar --send=no` simulates auth permissively, so `ReleaseRouteA.release` invoked as `creator` during simulation passed host auth and failed at `Error(Contract, #7)` (`EscrowNotCompleted`); `require_auth` enforcement for both routes is covered directly by `novo-escrow-release` and `novo-escrow-resolution` unit tests (`MockAuth`).
+
+**Open gate (Check 5):** protected checkout remains **disabled** until an independent human/operational resolver, arbitration policy, response SLA, and lock-risk exit decision are formally accepted. No production or mainnet deployment is authorized by this Testnet qualification.
