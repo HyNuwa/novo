@@ -5,7 +5,8 @@
   "exports": {
     ".": "./src/index.ts",
     "./direct": "./src/direct.ts",
-    "./reconciliation": "./src/reconciliation.ts"
+    "./reconciliation": "./src/reconciliation.ts",
+    "./escrow": "./src/escrow.ts"
   },
   "scripts": {
     "generate": "drizzle-kit generate",

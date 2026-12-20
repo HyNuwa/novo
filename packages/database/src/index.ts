@@ -30,6 +30,28 @@ export {
   type WorkspaceNotification,
 } from "./reconciliation";
 
+export {
+  localProtectedEscrowStore,
+  protectedEscrowStore,
+  type AgreementStatus,
+  type CreateEscrowDraftInput,
+  type EffectiveMilestoneStatus,
+  type EscrowAgreementView,
+  type EscrowAttemptAction,
+  type EscrowAttemptRecord,
+  type EscrowAttemptStatus,
+  type EscrowCredit,
+  type EscrowCriterion,
+  type EscrowEvidenceItem,
+  type EscrowFeedbackView,
+  type EscrowMilestoneView,
+  type EscrowRecipient,
+  type EscrowSubmissionView,
+  type EscrowViewerRole,
+  type ProtectedEscrowStore,
+  type StoredMilestoneStatus,
+} from "./escrow";
+
 export function localWorkspaceStore(password: string, schema = "public") {
   if (!/^[a-z][a-z0-9_]{0,62}$/.test(schema))
     throw new Error("Invalid workspace schema");

@@ -113,3 +113,30 @@ export class LocalPaymentLink {
     return credits;
   }
 }
+
+export {
+  MAX_PROTECTED_MILESTONES,
+  MAX_PROTECTED_RECIPIENTS,
+  MIN_PROTECTED_MILESTONES,
+  REVIEW_WINDOW_SECONDS,
+  TRUSTLESS_WORK_FEE_BPS,
+  calculateProtectedRelease,
+  calculateProtectedResolution,
+  canEscalateDispute,
+  computeReviewDeadline,
+  evaluateMilestoneStatus,
+  reconcileAgreementTotals,
+  validateProtectedAgreement,
+  validateRevisionRequest,
+  validateSubmissionEvidence,
+  type AgreementTotals,
+  type MilestoneCriterion,
+  type MilestoneLifecycleStatus,
+  type MilestoneSnapshot,
+  type ProtectedAgreementSpec,
+  type ProtectedCredit,
+  type ProtectedMilestoneSpec,
+  type ProtectedReleaseBreakdown,
+  type ProtectedResolutionBreakdown,
+  type SubmissionEvidenceItem,
+} from "./escrow";

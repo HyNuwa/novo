@@ -3,6 +3,7 @@ import { readFile } from "node:fs/promises";
 import postgres from "postgres";
 import {
   directCheckoutStore,
+  protectedEscrowStore,
   reconciliationStore,
   workspaceStore,
 } from "../src/index";
@@ -44,6 +45,11 @@ export function testStore() {
       "utf8",
     );
     await pg.unsafe(reconDdl);
+    const escrowDdl = await readFile(
+      new URL("../sql/004_protected_escrow.sql", import.meta.url),
+      "utf8",
+    );
+    await pg.unsafe(escrowDdl);
   });
   afterAll(async () => {
     await pg.end();
@@ -55,6 +61,7 @@ export function testStore() {
     store: workspaceStore(pg),
     direct: directCheckoutStore(pg),
     reconciliation: reconciliationStore(pg),
+    escrow: protectedEscrowStore(pg),
     pg,
   };
 }
