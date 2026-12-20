@@ -43,7 +43,7 @@ The Stellar CLI and JS SDK independently derived the same SAC address offline. T
 
 ## Readiness evidence · 2026-12-20 UTC
 
-**Hold public rollout.** The two-recipient Testnet rehearsal succeeded. The 16-destination boundary simulation and automated monitoring remain outstanding. The following RPC baseline predates this build.
+**Hold public rollout.** Both the two-recipient and sixteen-recipient Testnet rehearsals succeeded. The local retention monitor is implemented, but live operator activation remains outstanding before checkout enablement. The following RPC baseline predates this build.
 
 - Anonymous read-only RPC: healthy Testnet, protocol 30. Ledger 6341091 returned the pinned SAC with native Stellar asset executable, matching USDC issuer and symbol, seven decimals and live-until ledger 9281229. This is a point-in-time observation, not ongoing availability.
 - Ledger 6341129: transaction limits included 400,000,000 instructions, 41,943,040 memory bytes, 200 disk reads, 200 writes, 132,096 write bytes and 16,384 event bytes. Minimum persistent TTL was 120,960 ledgers. Query fresh settings before signing.
@@ -101,12 +101,22 @@ The local `discounted_team_payment_settles_once_at_seven_decimals` test uses the
 3. Snapshot balances. Before cutoff, simulate payment for exactly 9 USDC. Stop on any mismatch or price change. After authorized settlement verify a paid receipt, payer delta −9 (11 remaining), creator +6.30, collaborator +2.70 and zero retained by Novo. Track XLM fees separately.
 4. Simulate a fresh payment on the same ID with the same payer. Require contract error `Closed` (3), unchanged receipt and unchanged balances. Do not broadcast the retry.
 
+### Sixteen-recipient boundary rehearsal · settled on Testnet
+
+Payment transaction `0cc4a7880d77cac12d7e9433373a910d1d6c76b707cca48406128240fb05e057` succeeded at ledger 6343844. The signed ceiling was 453,516 stroops; the network charged 396,388 stroops.
+
+Link 2 returned Paid with the expected payer, timestamp 1797742876 (`2026-12-20T05:01:16.000Z`), price 3.20 USDC (`32000000`), and sixteen ordered credits of 0.20 USDC (`2000000`) each. Verified USDC balances moved as follows: payer 11.00 to 7.80 (`-3.20`), creator 6.30 to 6.50 (`+0.20`), collaborator 2.70 to 2.90 (`+0.20`), fourteen disposable recipients 0.00 to 0.20 each (`+0.20`), and contract 0. An unsigned simulation of a duplicate payment for 3.20 USDC returned `Closed` (`Error(Contract, #3)`) while the payer still held 7.80 USDC; no retry was broadcast. At ledger 6343849, `inspectRetention` observed `lastId: 2` with zero issues and remaining TTLs of 118,896 (instance), 118,826 (code), 2,937,380 (USDC SAC), 119,109 (`link:1`), and 120,917 (`link:2`).
+
+Publication transaction `eb3cb4f2d4956afcd8050aba96b6dac1f63c9d3a1eed197ee6e0a9e661892bbe` succeeded at ledger 6343807. Signed ceiling: 1,188,046 stroops; charged: 1,030,324 stroops. An unsigned read of link 2 returned Open and exactly matched the authorized terms: 4.00 USDC base, 3.20 USDC early before `2026-12-20T05:57:41.000Z`, expiry `2026-12-21T04:57:41.000Z`, and sixteen ordered unique recipients at 625 bps each (creator first, collaborator second, fourteen disposable accounts with authorized Testnet USDC trustlines funded at 0.00014 XLM total / 100 stroops each). An earlier publication boundary simulation confirmed 16 recipients accepted and 17 rejected on Testnet.
+
+Pre-payment live Testnet simulation at ledger 6343821 measured 3,398,928 instructions, 3 read-only and 18 read-write footprint entries, 1,972 disk read bytes, 3,908 write bytes, and 50 events totaling 10,284 bytes (62.8% of Testnet's 16,384-byte event limit), confirming that the 16-recipient pilot cap leaves practical headroom on the live network.
+
 ### Retention responsibility
 
 The Novo project owner accepted responsibility for monitoring and recovery during the Testnet pilot, with technical assistance on request. Checks remain manual until the monitor is running. The worker should check live-until ledgers for code, instance, SAC and retained links daily, alert below half the current minimum persistent TTL and escalate missing entries immediately. No monitor is running yet. Block signing until restored state, ID counter, code and asset are verified. Never recreate missing links or treat network resets as recoverable archival.
 
 ## Remaining gates
 
-1. Simulate the 16-recipient boundary before rollout. Repeat the [roadmap](../../docs/roadmap.md) checks against the resulting artifact.
+1. Sixteen-recipient publication and settlement are settled on Testnet (link 2; 17-recipient publication rejected in simulation). Activate the local retention monitor with operator credentials and repeat the [roadmap](../../docs/roadmap.md) checks before rollout.
 2. Recheck RPC, code, instance, version and asset evidence before use. Stop on any mismatch or missing entry. Do not create a substitute asset. Keep checkout disabled pending independent verification.
 3. For any future deployment use a separately authorized, disposable Testnet deployer, never the login signer or a user's wallet. Obtain explicit permission before funding it or sending any transaction. Simulate installation and creation separately; disclose network and resource fees before signing. No Novo fee. See [ADR-0009](../../docs/adr/0009-fees.md). Stop on uncertainty; reconcile before retrying.
