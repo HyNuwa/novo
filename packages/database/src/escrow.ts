@@ -788,6 +788,58 @@ export function localProtectedEscrowStore(
   );
 }
 
+// A web request can commit confirmation and crash before projecting its effects.
+// Include the full funding history while rebuilding a partial total.
+export async function escrowRecoveryQueue(client: Sql, network: string) {
+  const rows = await client<RawAttemptRow[]>`
+    SELECT a.*
+    FROM escrow_attempts a
+    JOIN protected_agreements g ON g.id = a.agreement_id AND g.network = a.network
+    LEFT JOIN protected_milestones m ON m.agreement_id = g.id
+      AND m.milestone_index = a.milestone_index
+    WHERE a.network = ${network} AND (
+      a.status = 'pending' OR (a.status = 'confirmed' AND (
+        (a.action = 'fund' AND (g.status = 'awaiting_funding' OR EXISTS (
+          SELECT 1 FROM escrow_attempts p
+          WHERE p.network = g.network AND p.agreement_id = g.id
+            AND p.action = 'fund' AND p.status = 'pending'
+        ))) OR
+        (a.action = 'approve' AND m.status = 'review') OR
+        (a.action = 'dispute' AND m.status NOT IN ('disputed','resolved')) OR
+        (a.action IN ('release','resolve') AND m.settled_tx_hash IS DISTINCT FROM a.tx_hash)
+      ))
+    )
+    ORDER BY a.agreement_id, a.created_at, a.tx_hash
+  `;
+  const attempts = new Map<string, EscrowAttemptRecord[]>();
+  for (const row of rows) {
+    const group = attempts.get(row.agreement_id) ?? [];
+    group.push(mapAttempt(row));
+    attempts.set(row.agreement_id, group);
+  }
+  const agreements = await client<
+    {
+      id: string;
+      creator_owner_id: string;
+      creator_address: string;
+      status: AgreementStatus;
+    }[]
+  >`
+    SELECT id, creator_owner_id, creator_address, status
+    FROM protected_agreements
+    WHERE network = ${network} AND escrow_contract_id IS NOT NULL
+    ORDER BY id
+  `;
+  return agreements
+    .filter((g) => g.status !== "closed" || attempts.has(g.id))
+    .map((g) => ({
+      agreementId: g.id,
+      viewerOwnerId: g.creator_owner_id,
+      viewerAddress: g.creator_address,
+      attempts: attempts.get(g.id) ?? [],
+    }));
+}
+
 export function protectedEscrowStore(client: Sql): ProtectedEscrowStore {
   return {
     async createDraft(input) {
@@ -1443,6 +1495,7 @@ export function protectedEscrowStore(client: Sql): ProtectedEscrowStore {
             updated_at = clock_timestamp()
         WHERE network = ${input.network}
           AND tx_hash = ${input.txHash}
+          AND status = 'pending'
         RETURNING *
       `;
       return row ? mapAttempt(row) : undefined;

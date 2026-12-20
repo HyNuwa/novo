@@ -1,4 +1,4 @@
-import { calculateSplit, type Recipient } from "./index";
+import { calculateSplit, type Recipient } from "#rules";
 
 export const REVIEW_WINDOW_SECONDS = 604_800n;
 export const MIN_PROTECTED_MILESTONES = 2;

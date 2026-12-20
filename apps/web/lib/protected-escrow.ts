@@ -315,7 +315,7 @@ export function createTestnetEscrowRpc(): EscrowRpc {
 }
 
 export async function verifyAgreementContracts(
-  server: EscrowRpc,
+  server: Pick<EscrowRpc, "getNetwork" | "getLedgerEntries">,
   candidate: ContractBindingCandidate,
 ): Promise<{
   verified: true;
@@ -512,7 +512,7 @@ export async function verifyAgreementContracts(
   return { verified: true, ledger: res.latestLedger, escrowScVal };
 }
 
-function bindingFromView(
+export function bindingFromView(
   agreement: EscrowAgreementView,
 ): ContractBindingCandidate {
   if (

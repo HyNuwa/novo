@@ -42,3 +42,27 @@ pnpm --filter @novo/worker reconcile
 ```
 
 Each pass verifies the pinned Testnet contract and USDC asset, resolves pending `payment_attempts`, projects sequential link states into `verified_settlements` and `verified_credits` with transactional outbox notices, flags retention or missing-entry gaps without inventing rows, and advances `reconciliation_cursors`.
+
+### Protected checkout
+
+The default pass remains direct-only. Before opting in, prepare a dedicated
+`NOVO_DB_SCHEMA` with migrations 001–004, including
+`packages/database/sql/004_protected_escrow.sql`. Set
+`NOVO_PROTECTED_CHECKOUT_ENABLED=true` for the worker. The same command then
+also checks bound, open agreements and unfinished attempts. It reads Testnet;
+it never signs, resubmits or restores transactions.
+
+The JSON result adds `escrow`: `checked` counts verified agreement snapshots,
+`confirmed` and `failed` count newly finalized attempts, `pending` counts
+outstanding attempts, and `gaps` counts issues requiring investigation.
+Nonzero gaps set exit status 1. Retry after RPC outages or delayed confirmation.
+For missing history, obtain verified transaction evidence before backfilling.
+A missing transaction is not a failure. Never infer a transaction hash from a
+route receipt or use the snapshot ledger as the settlement ledger.
+
+The worker replays successful deposits as an absolute total and repairs
+confirmations interrupted before projection. It checks route credits against
+the frozen split before settling. Delivery does not recreate private evidence.
+The current schema tracks excess withdrawals as transactions only: verify
+balances separately for agreements marked `needs_reconciliation`. An on-chain
+receipt without a matching local attempt is a gap, not an automatic settlement.

@@ -34,7 +34,14 @@ try {
     reconciliation: reconciliationStore(db),
     direct: directCheckoutStore(db),
   });
-  console.log(JSON.stringify(summary));
+  if (process.env.NOVO_PROTECTED_CHECKOUT_ENABLED === "true") {
+    const { reconcileEscrow } = await import("./escrow-reconcile.ts");
+    const escrow = await reconcileEscrow(server, db);
+    console.log(JSON.stringify({ ...summary, escrow }));
+    if (escrow.gaps > 0) process.exitCode = 1;
+  } else {
+    console.log(JSON.stringify(summary));
+  }
 } catch {
   console.error(
     "Reconciliation failed. Verify PostgreSQL schemas, Stellar RPC and deployment pins.",
