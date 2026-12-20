@@ -1,19 +1,100 @@
 # Novo
 
-Programmable USDC payment links and milestone-protected agreements on Stellar Testnet. Teams quote a client once, show exactly when funds move and split every payout atomically without spreadsheets.
+**One USDC payment link for the whole team.** A client pays once. A Soroban contract on Stellar Testnet splits the payment between collaborators. For work delivered in stages, the client can fund an escrow and release each milestone separately.
 
-> **Testnet pilot only.** Real-money mainnet deployment requires a separate security, operational, and legal review. Protected checkout is gated behind `NOVO_PROTECTED_CHECKOUT_ENABLED=true`.
+[Run the demo](#run-the-demo) · [See the screens](#payment-flows) · [How Stellar fits in](#how-stellar-fits-in) · [Testnet evidence](docs/testnet-evidence.md)
 
-## Launching Sunday 20 — Stellar Testnet Pilot
+![Novo showing a 500 USDC Brand Sprint quote, a 450 USDC early price and a 70/30 team split](docs/screenshots/home.png)
 
-On Sunday, December 20, Novo launches its end-to-end **Stellar Testnet pilot** featuring:
+> **Testnet pilot only.** The screenshots show the interactive local demo with sample data. It does not publish links, connect a wallet or transfer funds.
 
-| Capability                     | What ships                                                                                                                                                                                                                                                                                                                                      |
-| ------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **Direct payment links**       | Public `/pay/[id]` checkout with optional early-bird pricing, hard expiry, atomic 1–16 destination splits, exact stroop remainder rules, and zero Novo fees.                                                                                                                                                                                    |
-| **Saved reusable teams**       | Owner-scoped teams in `/workspace` with ordered recipients, private labels (never exposed to clients or public checkout), editing, and archival without altering published links.                                                                                                                                                               |
-| **Protected milestone escrow** | Private `/escrow/[id]` workflow powered by pinned Trustless Work V2 and custom Soroban release/resolution routes: 168-hour review policy without auto-release, bounded revisions, separate **Approve delivery** and **Release funds** actions, 2-of-3 multisig arbitration, and a 5-step **guided wallet deployment wizard** (no CLI required). |
-| **Verified reconciliation**    | Checkpointed worker (`apps/worker`) reconciling direct settlements and protected escrow recovery (pending and confirmed-but-unapplied attempts), flagging retention gaps explicitly, and projecting personal vs. team vs. held balances separately.                                                                                             |
+## Run the demo
+
+You need Git, **Node.js 24** and **pnpm 10.32.1**. No Docker, wallet, API key or `.env` file is needed for this walkthrough.
+
+1. Clone Novo and enter the project directory.
+
+   ```sh
+   git clone https://github.com/HyNuwa/novo.git
+   cd novo
+   ```
+
+2. Install the versions pinned in the lockfile.
+
+   ```sh
+   pnpm install --frozen-lockfile --ignore-scripts
+   ```
+
+3. Start the web app from the repository root.
+
+   ```sh
+   pnpm dev
+   ```
+
+4. Open [127.0.0.1:3000](http://127.0.0.1:3000) and choose **View live demo**. Toggle **Early-bird discount** in the Payment Rule Builder. The team keeps its 70/30 split even as the price changes:
+
+   | Price               | Ana receives | Leo receives |
+   | ------------------- | -----------: | -----------: |
+   | Early · 450 USDC    |     315 USDC |     135 USDC |
+   | Standard · 500 USDC |     350 USDC |     150 USDC |
+
+5. Choose **Create payment link**, enter a project name and amount, then select **Preview checkout**. Close the preview or press Ctrl+C in the terminal to stop the server.
+
+If the page does not load, check the port printed by Next.js. The [health endpoint](http://127.0.0.1:3000/api/health) should return `{"service":"novo-web","status":"ok"}`. This checks the web process only.
+
+## Payment flows
+
+### Direct payment
+
+Set a price, discount deadline and expiration. The contract pays all recipients in one transaction or rolls back the entire split. Saved teams keep recipient labels private.
+
+![Payment Rule Builder with the early discount enabled and payouts of 315 and 135 USDC](docs/screenshots/direct.png)
+
+### Client checkout
+
+The client sees the merchant, project, amount and expiry before signing. A client can pay a direct link without signing into the team's workspace.
+
+![Studio Norte checkout preview for Brand Sprint showing the early price on desktop and mobile](docs/screenshots/checkout.png)
+
+### Protected milestones
+
+Approval and release are separate actions. The 168-hour review window does **not** trigger automatic release. A dispute goes to the pilot's [2-of-3 resolver](docs/adr/0017-pilot-resolver-governance.md).
+
+![Website Redesign escrow with three 800 USDC milestones: released, in review and locked](docs/screenshots/escrow.png)
+
+## How Stellar fits in
+
+```mermaid
+flowchart TD
+    Wallet["Varial / Freighter"] -->|Signs locally| Web["Novo web app"]
+    Web -->|Submits signed transaction| RPC["Stellar RPC"]
+    RPC -->|Invokes on Testnet| Contracts["Soroban: direct settlement or escrow"]
+    Contracts -->|USDC| Team["Recipients"]
+    Worker["Reconciliation worker"] -->|Reads results and receipts| RPC
+    Worker -->|Records verified outcomes| DB[(PostgreSQL)]
+    Web -->|Reads payment history| DB
+```
+
+A wallet signs a SEP-10 challenge to open the workspace. That signature does not move funds. A payment needs a separate signature. If the browser closes after submission, the worker checks the transaction and contract state before recording the result.
+
+**Follow a payment:** [Testnet release on Stellar Expert](https://stellar.expert/explorer/testnet/tx/32862748cd31080dc56d3e4dbf1d1d1fc14c7212dad352dd037b19f9957655ed) · [Expected credits and fee](docs/testnet-evidence.md)
+
+## Beyond the demo
+
+For **Launch App** and the authenticated workspace, stop the demo first. You will need Docker Compose and a desktop wallet set to Stellar Testnet.
+
+1. Set `NOVO_LOCAL_DB_PASSWORD` in your shell, then run `docker compose up -d --wait db` and `pnpm db:check`. Expect `Local PostgreSQL ready`.
+2. In a fresh local database schema, apply the [SQL migrations](packages/database/sql) once, in order from `001` through `005`. Set `NOVO_DB_SCHEMA` to that schema in the server shell.
+3. Set `NOVO_ORIGIN=http://127.0.0.1:3000` and configure the [server signing key and matching public address](docs/local-development.md#testnet-sign-in-api). Never use a payer's secret key. Protected checkout is opt-in via `NOVO_PROTECTED_CHECKOUT_ENABLED=true` and requires verified Testnet contracts.
+4. Restart `pnpm dev`. Choose **Launch App** → **Connect Varial (Freighter)**. Verify the account and hostname before signing the login challenge.
+
+## Checks
+
+| Command                                       | What it checks                                                                                   |
+| --------------------------------------------- | ------------------------------------------------------------------------------------------------ |
+| `pnpm test`                                   | Application tests. PostgreSQL suites require the local database password and a running database. |
+| `pnpm contracts:test`                         | Rust tests for direct settlement, escrow release and dispute resolution. No wallet required.     |
+| `pnpm typecheck` · `pnpm lint` · `pnpm build` | TypeScript, lint rules and the production web build.                                             |
 
 ## Workspace map
 
@@ -27,21 +108,6 @@ On Sunday, December 20, Novo launches its end-to-end **Stellar Testnet pilot** f
 | `packages/domain`             | Deterministic pricing, split, fee, and escrow lifecycle rules                                  |
 | `packages/identity`           | One-use SEP-10 wallet authentication and session checks                                        |
 | `packages/database`           | PostgreSQL SQL migrations (`001`–`005`) and role-scoped stores                                 |
-
-## Quick local verification
-
-1. Follow [docs/local-development.md](docs/local-development.md) to configure `.env` and start local PostgreSQL (`compose.yaml`).
-2. Run static checks, contract tests, and the full test suite:
-
-   ```powershell
-   pnpm typecheck
-   pnpm lint
-   pnpm contracts:test
-   pnpm test
-   pnpm build
-   ```
-
-3. Review the current Testnet proof and open hosted-pilot decisions in [docs/pilot-scorecard.md](docs/pilot-scorecard.md).
 
 ## Documentation
 
