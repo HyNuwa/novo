@@ -127,3 +127,30 @@ Escrow B ending balances: Escrow B `0`, Release B `0`, Resolution B `0`, cumulat
 **Qualification notes:** `stellar --send=no` simulates auth permissively, so `ReleaseRouteA.release` invoked as `creator` during simulation passed host auth and failed at `Error(Contract, #7)` (`EscrowNotCompleted`); `require_auth` enforcement for both routes is covered directly by `novo-escrow-release` and `novo-escrow-resolution` unit tests (`MockAuth`).
 
 **Open gate (Check 5):** protected checkout remains **disabled** until an independent human/operational resolver, arbitration policy, response SLA, and lock-risk exit decision are formally accepted. No production or mainnet deployment is authorized by this Testnet qualification.
+
+## Experiment 4 · 2-of-3 multisig resolver exit path (Check 5) · 2026-12-20
+
+Verified native Soroban classic multisig enforcement on `novo-escrow-resolution` under [ADR-0017](adr/0017-pilot-resolver-governance.md) with zero contract changes, using Circle Testnet USDC and disposable keys stored in Windows Credential Manager (`--secure-store`).
+
+### Multisig resolver and contracts
+
+- Resolver account: `GAR2WCLTGGC7LXHGUISQ3LVGW4X34LVNJXC75PYMXULQ2EKCSL5HUUHZ` (`low/med/high` thresholds `2/2/2`).
+  - Signer 1 (master): `GAR2WCLT...` (weight `1`, intentionally kept offline during recovery).
+  - Signer 2 (operator co-signer): `GD4I5DDOIVXXS7GKPLEMRBKXBZ6R5JO5GG6FBJVDGIHYHGEUWJUXGGLS` (weight `1`), added in [1134c11c...](https://stellar.expert/explorer/testnet/tx/1134c11ca197307c6040bd113f4f39fd7486abd87bedb40fc9e5a67531df4901) (ledger `6353978`).
+  - Signer 3 (cold backup): `GCD5IPTRWMZEURPQSCMDAMBU6X7NZRXPERAFKA7YU6OTL4DOTF5XVVM6` (weight `1`) + thresholds `2/2/2`, set in [4d45ac67...](https://stellar.expert/explorer/testnet/tx/4d45ac67476411d92106a584e952166b0939cc9294044cf3a796531f2d966aab) (ledger `6353982`).
+- Escrow C: `CCRJMHDDKV2WRVV5DNTAO5EMHTFWBCRQF2665WDTM4S2INLS4S7W2VVP` ([7b5f296f...](https://stellar.expert/explorer/testnet/tx/7b5f296f6aa3fe8ae82db85f6e7e981fc1e3c74f03cea645b30e03a92e8816c3), ledger `6353985`).
+- Release C: `CD7GYDYFJUHNVGKFETIPKD52HZAHBSANCU64Z75X5UKBPWJOQN4WTYTH` ([c4ab58d1...](https://stellar.expert/explorer/testnet/tx/c4ab58d16360329abf43718926ebe3c7a0c382d7ba9b8c3a13ec283f3c1eb62e), ledger `6353993`).
+- Resolution C: `CAPUPWCRY6H4F3UGXUCYX2FRGEXM5LZPPUFN437TXU3VCXSJJ6TTWRHY` ([1363009b...](https://stellar.expert/explorer/testnet/tx/1363009b8858b1ed9f49a2ccd37eb8fc036b4fd970c705aa4074f75c561de3bd), ledger `6353995`).
+
+### Observations
+
+| Ledger | Action | Tx / result | Confirmed USDC delta |
+| --- | --- | --- | --- |
+| `6353997` | Initialize (`0.20 USDC`: `0.10` [70/30] + `0.10` [60/40]) | [ba830ccb...](https://stellar.expert/explorer/testnet/tx/ba830ccb6772c0d95ce25229fc4e91208581f89082dc6060c49e0c90b08e9db8) | `0` |
+| `6354000` | Fund full deposit | [10d88904...](https://stellar.expert/explorer/testnet/tx/10d88904637aa503c5b57d13c365a40b820d82aafc4a286d099f6f0ea5fff460) | Client `-0.20`, Escrow C `+0.20` |
+| `6354004` | Deliver milestone 0 | [f7330f8f...](https://stellar.expert/explorer/testnet/tx/f7330f8f00fc4f1653e5312db1022d943ad81f0eb01921ec6a5caf65c304a927) | `0` |
+| `6354005` | Dispute milestone 0 (provider only, client offline) | [8e722957...](https://stellar.expert/explorer/testnet/tx/8e7229579e559d794ccaaa5790c24c16bf9c9b7ee0f1fd7d958bb00fb07c1025) | `0` |
+| — | Submit simulated `resolve(0, 0.04, 0.06, 0.05982)` signed by `cosigner2` only (`1-of-3`) | Rejected `TxBadAuth` (`84605469...`) | `0` deltas; `resolved = false` |
+| `6354022` | Append `backup3` (`2-of-3`, master offline) and submit same tx | [84605469...](https://stellar.expert/explorer/testnet/tx/8460546962b7e39f1e87f4c1483a52763b728bf5c43a59e70e346ddcc08edce8) | Escrow C `-0.10`, Client `+0.03988`, Provider `+0.041874`, Collab `+0.017946`, Fee `+0.0003`, Resolution C `0` |
+
+Escrow C retains `0.10 USDC` for untouched milestone 1; cumulative isolated fee sink is `0.0159 USDC` (`159,000` stroops). Both the negative (`1-of-3` `TxBadAuth`) and recovery (`2-of-3` without master key) paths passed using the exact same assembled Soroban transaction hash. Protected checkout remains disabled until Increment 5 delivers the UI, evidence handling and pre-funding lock-risk disclosure.

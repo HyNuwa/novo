@@ -16,5 +16,5 @@ For the Stellar Testnet pilot (no real funds), Check 5 of the [provider checklis
 
 This policy applies only to the Testnet pilot. It authorizes neither real-money custody nor Mainnet deployment. Protected checkout remains disabled until:
 
-1. A live Testnet rehearsal proves the 2-of-3 multisig exit path on `novo-escrow-resolution` (`1-of-3` rejected; `2-of-3` recovery using the backup signer succeeding).
-2. Increment 5 delivers protected checkout UI, evidence handling and funding disclosures behind an explicit gate.
+1. **Verified (`2026-12-20`, Experiment 4):** Live Testnet rehearsal proved the 2-of-3 multisig exit path on `novo-escrow-resolution` (`GAR2WCLT...`, thresholds `2/2/2`, tx `84605469...`, ledger `6354022`: `1-of-3` rejected with `TxBadAuth`; `2-of-3` using backup signer with master offline resolved cleanly with exact USDC deltas).
+2. **Pending:** Increment 5 delivers protected checkout UI, evidence handling and pre-funding lock-risk disclosures behind an explicit gate.
