@@ -6,7 +6,7 @@ import { describe, expect, it } from "vitest";
 import { runMigrations } from "../src/migrate-lib.ts";
 
 describe.skipIf(!process.env.NOVO_LOCAL_DB_PASSWORD)("runMigrations", () => {
-  it("applies 001-005 idempotently and rejects checksum drift", async () => {
+  it("applies 001-006 idempotently and rejects checksum drift", async () => {
     const password = process.env.NOVO_LOCAL_DB_PASSWORD;
     const schema = "mig_" + crypto.randomUUID().replaceAll("-", "");
     const admin = postgres({
@@ -28,6 +28,7 @@ describe.skipIf(!process.env.NOVO_LOCAL_DB_PASSWORD)("runMigrations", () => {
         "003_reconciliation.sql",
         "004_protected_escrow.sql",
         "005_saved_teams.sql",
+        "006_locked_deliverables.sql",
       ]);
       expect(first.skipped).toEqual([]);
 

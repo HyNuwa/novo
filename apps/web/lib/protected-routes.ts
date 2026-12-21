@@ -98,6 +98,20 @@ const deliverSchema = z
       )
       .min(1)
       .max(16),
+    lockedDeliveryUrl: z
+      .string()
+      .trim()
+      .max(2048)
+      .refine((value) => {
+        try {
+          return new URL(value).protocol === "https:";
+        } catch {
+          return false;
+        }
+      }, "Deliverable URL must use https://")
+      .optional(),
+    lockedDeliveryPreview: z.string().trim().max(280).optional(),
+    lockedDeliveryNote: z.string().trim().max(280).optional(),
   })
   .strict();
 
@@ -537,6 +551,17 @@ export function protectedEscrowRoutes(deps: {
         creatorAddress: session.account,
         evidence: parsed.evidence,
         submittedAtSec: clock(),
+        ...(parsed.lockedDeliveryUrl
+          ? {
+              lockedDeliveryUrl: parsed.lockedDeliveryUrl,
+              ...(parsed.lockedDeliveryPreview
+                ? { lockedDeliveryPreview: parsed.lockedDeliveryPreview }
+                : {}),
+              ...(parsed.lockedDeliveryNote
+                ? { lockedDeliveryNote: parsed.lockedDeliveryNote }
+                : {}),
+            }
+          : {}),
       });
       return json({
         version: result.version,

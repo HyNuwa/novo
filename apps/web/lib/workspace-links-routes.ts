@@ -41,12 +41,27 @@ const preparePublishSchema = z
   })
   .strict();
 
+const httpsUrlSchema = z
+  .string()
+  .trim()
+  .max(2048)
+  .refine((value) => {
+    try {
+      return new URL(value).protocol === "https:";
+    } catch {
+      return false;
+    }
+  }, "Deliverable URL must use https://");
+
 const submitPublishSchema = z
   .object({
     signedXdr: z.string().min(1).max(16384),
     merchantName: z.string().trim().min(1).max(80),
     title: z.string().trim().min(1).max(120),
     recipientLabels: z.record(z.string().length(56), z.string().trim().max(60)),
+    deliveryPreview: z.string().trim().max(280).optional(),
+    deliveryUrl: httpsUrlSchema.optional(),
+    deliveryNote: z.string().trim().max(280).optional(),
   })
   .strict();
 
@@ -185,6 +200,10 @@ export function workspaceLinksRoutes(deps: {
             recipientLabels: row.recipientLabels,
             sharePath: `/pay/${row.onChainId.toString()}`,
             createdAt: row.createdAt.toISOString(),
+            ...(row.hasLockedDelivery ? { hasLockedDelivery: true } : {}),
+            ...(row.deliveryPreview
+              ? { deliveryPreview: row.deliveryPreview }
+              : {}),
           };
           try {
             const view = await readDirectLink(deps.rpc, row.onChainId);
@@ -295,6 +314,17 @@ export function workspaceLinksRoutes(deps: {
         merchantName: parsed.merchantName,
         title: parsed.title,
         recipientLabels: cleanedLabels,
+        ...(parsed.deliveryUrl
+          ? {
+              deliveryUrl: parsed.deliveryUrl,
+              ...(parsed.deliveryPreview
+                ? { deliveryPreview: parsed.deliveryPreview }
+                : {}),
+              ...(parsed.deliveryNote
+                ? { deliveryNote: parsed.deliveryNote }
+                : {}),
+            }
+          : {}),
       });
       return json({
         status: "confirmed",

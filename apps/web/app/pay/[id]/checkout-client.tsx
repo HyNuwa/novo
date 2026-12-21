@@ -54,7 +54,20 @@ type DirectLinkPayload = {
   currentPrice?: string;
   currentCredits?: Credit[];
   latestAttempt?: Attempt;
+  delivery?: {
+    locked: boolean;
+    preview?: string;
+    unlocked?: { url: string; note?: string };
+  };
 };
+
+function isSafeHttpsUrl(raw: string): boolean {
+  try {
+    return new URL(raw).protocol === "https:";
+  } catch {
+    return false;
+  }
+}
 
 type PreparedPayload = {
   xdr: string;
@@ -653,6 +666,55 @@ export function DirectCheckout({ linkId }: { linkId: string }) {
                 <strong>{notice}</strong>
               </div>
             )}
+
+            {link.delivery && link.delivery.locked && (
+              <div className="dc-vault">
+                <div className="dc-row">
+                  <span className="nv-label">Deliverable vault</span>
+                  <span className="nv-status" data-state="held">
+                    Locked until paid
+                  </span>
+                </div>
+                <div className="dc-vault-preview">
+                  <span className="dc-vault-stamp">PREVIEW · UNPAID</span>
+                  <p>
+                    {link.delivery.preview ??
+                      "Final files are attached to this payment link."}
+                  </p>
+                </div>
+                <p className="dc-fine">
+                  The final deliverable link stays on the server until Stellar
+                  confirms this USDC payment.
+                </p>
+              </div>
+            )}
+
+            {link.state.status === "paid" &&
+              link.delivery?.unlocked &&
+              isSafeHttpsUrl(link.delivery.unlocked.url) && (
+                <div className="dc-vault" data-unlocked="true">
+                  <div className="dc-row">
+                    <span className="nv-label">Deliverable vault</span>
+                    <span className="nv-status" data-state="success">
+                      Unlocked
+                    </span>
+                  </div>
+                  {link.delivery.preview && (
+                    <p className="dc-fine">{link.delivery.preview}</p>
+                  )}
+                  {link.delivery.unlocked.note && (
+                    <p>{link.delivery.unlocked.note}</p>
+                  )}
+                  <a
+                    className="nv-button"
+                    href={link.delivery.unlocked.url}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                  >
+                    Open final deliverable
+                  </a>
+                </div>
+              )}
 
             {link.state.status === "paid" && (
               <div className="dc-notice">

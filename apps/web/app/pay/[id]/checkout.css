@@ -187,6 +187,49 @@
   color: var(--muted);
 }
 
+.novo .direct-checkout .dc-vault {
+  border: 1px solid var(--line);
+  border-radius: var(--radius-control);
+  padding: var(--u4);
+  background: var(--panel);
+  display: flex;
+  flex-direction: column;
+  gap: var(--u3);
+}
+
+.novo .direct-checkout .dc-vault[data-unlocked="true"] {
+  background: var(--positive-bg);
+}
+
+.novo .direct-checkout .dc-vault-preview {
+  border: 1px dashed var(--line);
+  border-radius: var(--radius-control);
+  padding: var(--u4);
+  background: repeating-linear-gradient(
+    -45deg,
+    transparent,
+    transparent 10px,
+    color-mix(in srgb, var(--divider) 28%, transparent) 10px,
+    color-mix(in srgb, var(--divider) 28%, transparent) 11px
+  );
+  display: flex;
+  flex-direction: column;
+  gap: var(--u2);
+}
+
+.novo .direct-checkout .dc-vault-stamp {
+  font-family: var(--mono);
+  font-size: var(--caption);
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  color: var(--muted);
+}
+
+.novo .direct-checkout .dc-vault .nv-button {
+  width: 100%;
+  text-decoration: none;
+}
+
 .novo .direct-checkout .dc-sr-only {
   position: absolute;
   width: 1px;

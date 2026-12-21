@@ -379,5 +379,124 @@ describe.skipIf(!process.env.NOVO_LOCAL_DB_PASSWORD)(
       });
       expect(await escrow.listPendingAttempts(NETWORK, id)).toHaveLength(0);
     });
+
+    test("locks milestone final deliverable from client until release", async () => {
+      const creatorOwnerId = await ensureAccount(CREATOR);
+      const clientOwnerId = await ensureAccount(CLIENT);
+
+      const { id, termsHash } = await escrow.createDraft(
+        draftInput(creatorOwnerId),
+      );
+      await escrow.acceptTerms({
+        agreementId: id,
+        clientAddress: CLIENT,
+        termsHash,
+      });
+      await escrow.bindContracts({
+        agreementId: id,
+        creatorOwnerId,
+        escrowContractId: "CESCROW_VAULT",
+        releaseRouteId: "CRELEASE_VAULT",
+        resolutionRouteId: "CRESOLVE_VAULT",
+        adminAddress: ADMIN,
+        feeAddress: FEE,
+      });
+      await escrow.recordFunding({
+        agreementId: id,
+        newFundedAmount: "10000000000",
+      });
+
+      await expect(
+        escrow.submitDelivery({
+          agreementId: id,
+          milestoneIndex: 0,
+          creatorAddress: CREATOR,
+          evidence: [
+            { criterionId: "desktop", reference: "https://preview.example/d" },
+            { criterionId: "source", reference: "https://preview.example/s" },
+          ],
+          submittedAtSec: 2000n,
+          lockedDeliveryUrl: "http://insecure.example/file.zip",
+        }),
+      ).rejects.toThrow("https://");
+
+      await escrow.submitDelivery({
+        agreementId: id,
+        milestoneIndex: 0,
+        creatorAddress: CREATOR,
+        evidence: [
+          { criterionId: "desktop", reference: "https://preview.example/d" },
+          { criterionId: "source", reference: "https://preview.example/s" },
+        ],
+        submittedAtSec: 2000n,
+        lockedDeliveryUrl: "https://vault.example/design-final.zip",
+        lockedDeliveryPreview: "Preview: editable Figma + SVG kit",
+        lockedDeliveryNote: "Source files ready.",
+      });
+
+      // Creator always sees their own uploaded deliverable.
+      const creatorView = await escrow.getAgreementForViewer({
+        agreementId: id,
+        viewerAddress: CREATOR,
+        viewerOwnerId: creatorOwnerId,
+        nowSec: 2100n,
+      });
+      expect(creatorView?.milestones[0]?.hasLockedDelivery).toBe(true);
+      expect(creatorView?.milestones[0]?.unlockedDelivery).toEqual({
+        url: "https://vault.example/design-final.zip",
+        note: "Source files ready.",
+      });
+
+      // Client sees preview only while in review.
+      const clientReview = await escrow.getAgreementForViewer({
+        agreementId: id,
+        viewerAddress: CLIENT,
+        viewerOwnerId: clientOwnerId,
+        nowSec: 2100n,
+      });
+      expect(clientReview?.milestones[0]?.hasLockedDelivery).toBe(true);
+      expect(clientReview?.milestones[0]?.deliveryPreview).toBe(
+        "Preview: editable Figma + SVG kit",
+      );
+      expect(clientReview?.milestones[0]?.unlockedDelivery).toBeUndefined();
+
+      // Approval alone MUST NOT unlock the deliverable.
+      await escrow.recordApproval({
+        agreementId: id,
+        milestoneIndex: 0,
+        clientAddress: CLIENT,
+      });
+      const clientApproved = await escrow.getAgreementForViewer({
+        agreementId: id,
+        viewerAddress: CLIENT,
+        viewerOwnerId: clientOwnerId,
+        nowSec: 2200n,
+      });
+      expect(clientApproved?.milestones[0]?.unlockedDelivery).toBeUndefined();
+
+      // Releasing on-chain unlocks the final deliverable for the client.
+      await escrow.recordRelease({
+        agreementId: id,
+        milestoneIndex: 0,
+        releasedAmount: "3988000000",
+        escrowFee: "12000000",
+        credits: [
+          { address: CREATOR, amount: "2791600000" },
+          { address: COLLAB, amount: "1196400000" },
+        ],
+        txHash: "d".repeat(64),
+        ledger: 300n,
+      });
+      const clientReleased = await escrow.getAgreementForViewer({
+        agreementId: id,
+        viewerAddress: CLIENT,
+        viewerOwnerId: clientOwnerId,
+        nowSec: 2300n,
+      });
+      expect(clientReleased?.milestones[0]?.unlockedDelivery).toEqual({
+        url: "https://vault.example/design-final.zip",
+        note: "Source files ready.",
+      });
+    });
   },
 );

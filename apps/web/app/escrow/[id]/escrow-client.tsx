@@ -104,6 +104,9 @@ type EscrowMilestoneView = {
   submissions?: EscrowSubmissionView[];
   feedback?: EscrowFeedbackView[];
   evidencePurged?: boolean;
+  hasLockedDelivery?: boolean;
+  deliveryPreview?: string;
+  unlockedDelivery?: { url: string; note?: string };
 };
 
 type EscrowAgreementView = {
@@ -330,6 +333,9 @@ export function EscrowClient({ agreementId }: { agreementId: string }) {
   // Per-milestone form states
   const [deliveryInputs, setDeliveryInputs] = useState<
     Record<number, Record<string, string>>
+  >({});
+  const [lockedDeliveryInputs, setLockedDeliveryInputs] = useState<
+    Record<number, { url: string; preview: string; note: string }>
   >({});
   const [revisionCriteria, setRevisionCriteria] = useState<
     Record<number, string[]>
@@ -784,6 +790,12 @@ export function EscrowClient({ agreementId }: { agreementId: string }) {
       }
       evidence.push({ criterionId: c.id, reference: ref });
     }
+    const locked = lockedDeliveryInputs[ms.index];
+    const lockedUrl = locked?.url.trim() ?? "";
+    if (lockedUrl && !isSafeHttpsUrl(lockedUrl)) {
+      setErrorMsg("Locked final deliverable URL must start with https://.");
+      return;
+    }
     setBusyAction(`deliver-${ms.index}`);
     setErrorMsg("");
     setNotice("");
@@ -795,7 +807,20 @@ export function EscrowClient({ agreementId }: { agreementId: string }) {
           cache: "no-store",
           redirect: "error",
           headers: authHeaders(auth.wallet, true),
-          body: JSON.stringify({ evidence }),
+          body: JSON.stringify({
+            evidence,
+            ...(lockedUrl
+              ? {
+                  lockedDeliveryUrl: lockedUrl,
+                  ...(locked?.preview.trim()
+                    ? { lockedDeliveryPreview: locked.preview.trim() }
+                    : {}),
+                  ...(locked?.note.trim()
+                    ? { lockedDeliveryNote: locked.note.trim() }
+                    : {}),
+                }
+              : {}),
+          }),
         },
       );
       if (response.status === 401) {
@@ -811,6 +836,11 @@ export function EscrowClient({ agreementId }: { agreementId: string }) {
         return;
       }
       setDeliveryInputs((prev) => {
+        const next = { ...prev };
+        delete next[ms.index];
+        return next;
+      });
+      setLockedDeliveryInputs((prev) => {
         const next = { ...prev };
         delete next[ms.index];
         return next;
@@ -2237,6 +2267,54 @@ export function EscrowClient({ agreementId }: { agreementId: string }) {
                       </div>
                     )}
 
+                    {ms.hasLockedDelivery && !ms.unlockedDelivery && (
+                      <div className="es-action-box">
+                        <div className="es-row">
+                          <span className="nv-label">Deliverable vault</span>
+                          <span className="nv-status" data-state="held">
+                            Locked until release
+                          </span>
+                        </div>
+                        <p>
+                          {ms.deliveryPreview ??
+                            "Final deliverable files are attached to this milestone."}
+                        </p>
+                        <p className="es-fine">
+                          Approval does not unlock final files. The link stays
+                          hidden on the server until release or awarded
+                          resolution settles on Stellar.
+                        </p>
+                      </div>
+                    )}
+
+                    {ms.unlockedDelivery &&
+                      isSafeHttpsUrl(ms.unlockedDelivery.url) && (
+                        <div className="es-action-box">
+                          <div className="es-row">
+                            <span className="nv-label">Deliverable vault</span>
+                            <span className="nv-status" data-state="success">
+                              Unlocked
+                            </span>
+                          </div>
+                          {ms.deliveryPreview && (
+                            <p className="es-fine">{ms.deliveryPreview}</p>
+                          )}
+                          {ms.unlockedDelivery.note && (
+                            <p>{ms.unlockedDelivery.note}</p>
+                          )}
+                          <div className="es-actions">
+                            <a
+                              className="nv-button"
+                              href={ms.unlockedDelivery.url}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                            >
+                              Open final deliverable
+                            </a>
+                          </div>
+                        </div>
+                      )}
+
                     {(ms.evidencePurged ||
                       (ms.submissions && ms.submissions.length > 0) ||
                       (ms.feedback && ms.feedback.length > 0)) && (
@@ -2401,6 +2479,78 @@ export function EscrowClient({ agreementId }: { agreementId: string }) {
                             />
                           </div>
                         ))}
+                        <div className="es-field-group">
+                          <label htmlFor={`del-locked-url-${ms.index}`}>
+                            Locked final deliverable URL (optional, https://)
+                          </label>
+                          <input
+                            id={`del-locked-url-${ms.index}`}
+                            className="nv-field"
+                            type="url"
+                            maxLength={2048}
+                            placeholder="https://drive.example.com/final-milestone.zip"
+                            value={lockedDeliveryInputs[ms.index]?.url ?? ""}
+                            onChange={(e) => {
+                              const val = e.target.value;
+                              setLockedDeliveryInputs((prev) => ({
+                                ...prev,
+                                [ms.index]: {
+                                  url: val,
+                                  preview: prev[ms.index]?.preview ?? "",
+                                  note: prev[ms.index]?.note ?? "",
+                                },
+                              }));
+                            }}
+                          />
+                        </div>
+                        <div className="es-field-group">
+                          <label htmlFor={`del-locked-preview-${ms.index}`}>
+                            Public preview note (shown while locked)
+                          </label>
+                          <input
+                            id={`del-locked-preview-${ms.index}`}
+                            className="nv-field"
+                            maxLength={280}
+                            placeholder="Editable Figma frames + exported assets"
+                            value={
+                              lockedDeliveryInputs[ms.index]?.preview ?? ""
+                            }
+                            onChange={(e) => {
+                              const val = e.target.value;
+                              setLockedDeliveryInputs((prev) => ({
+                                ...prev,
+                                [ms.index]: {
+                                  url: prev[ms.index]?.url ?? "",
+                                  preview: val,
+                                  note: prev[ms.index]?.note ?? "",
+                                },
+                              }));
+                            }}
+                          />
+                        </div>
+                        <div className="es-field-group">
+                          <label htmlFor={`del-locked-note-${ms.index}`}>
+                            Unlock note (shown after release)
+                          </label>
+                          <input
+                            id={`del-locked-note-${ms.index}`}
+                            className="nv-field"
+                            maxLength={280}
+                            placeholder="Source files and license included."
+                            value={lockedDeliveryInputs[ms.index]?.note ?? ""}
+                            onChange={(e) => {
+                              const val = e.target.value;
+                              setLockedDeliveryInputs((prev) => ({
+                                ...prev,
+                                [ms.index]: {
+                                  url: prev[ms.index]?.url ?? "",
+                                  preview: prev[ms.index]?.preview ?? "",
+                                  note: val,
+                                },
+                              }));
+                            }}
+                          />
+                        </div>
                         <div className="es-actions">
                           <button
                             className="nv-button"

@@ -483,5 +483,99 @@ describe.skipIf(!process.env.NOVO_LOCAL_DB_PASSWORD)(
       );
       expect(prepRes.status).toBe(503);
     });
+
+    test("keeps locked deliverable hidden while open and unlocks once paid on-chain", async () => {
+      const [owner] = await pg`
+        INSERT INTO workspace_accounts (network, address)
+        VALUES (${TESTNET_DIRECT_PIN.network}, ${Keypair.random().publicKey()})
+        RETURNING id
+      `;
+      await direct.saveLinkMetadata({
+        network: TESTNET_DIRECT_PIN.network,
+        contractId: TESTNET_DIRECT_PIN.contractId,
+        onChainId: 3n,
+        ownerId: owner.id,
+        merchantName: "Studio Vault",
+        title: "UI System",
+        recipientLabels: { [creator]: "Private Ana" },
+        deliveryPreview: "Preview: 120 components",
+        deliveryUrl: "https://vault.example.com/ui-system.fig",
+        deliveryNote: "Thank you for paying!",
+      });
+
+      const openApi = directRoutes({
+        origin,
+        rpc: makeRpc({ link: linkEntry(3n) }),
+        store: direct,
+      });
+      const openGet = await openApi.get(req("/api/direct/3"), "3");
+      expect(openGet.status).toBe(200);
+      const openBody = await openGet.json();
+      expect(openBody.delivery).toEqual({
+        locked: true,
+        preview: "Preview: 120 components",
+      });
+      expect(JSON.stringify(openBody)).not.toContain("vault.example.com");
+
+      const lockedRes = await openApi.delivery(
+        req("/api/direct/3/delivery"),
+        "3",
+      );
+      expect(lockedRes.status).toBe(403);
+      expect(await lockedRes.json()).toMatchObject({ code: "DELIVERY_LOCKED" });
+
+      const paidState = xdr.ScVal.scvVec([
+        nativeToScVal("Paid", { type: "symbol" }),
+        xdr.ScVal.scvMap([
+          new xdr.ScMapEntry({
+            key: nativeToScVal("at", { type: "symbol" }),
+            val: nativeToScVal(1_500n, { type: "u64" }),
+          }),
+          new xdr.ScMapEntry({
+            key: nativeToScVal("credits", { type: "symbol" }),
+            val: xdr.ScVal.scvVec([
+              nativeToScVal(63_000_000n, { type: "i128" }),
+              nativeToScVal(27_000_000n, { type: "i128" }),
+            ]),
+          }),
+          new xdr.ScMapEntry({
+            key: nativeToScVal("payer", { type: "symbol" }),
+            val: new Address(payer).toScVal(),
+          }),
+          new xdr.ScMapEntry({
+            key: nativeToScVal("price", { type: "symbol" }),
+            val: nativeToScVal(90_000_000n, { type: "i128" }),
+          }),
+        ]),
+      ]);
+      const paidApi = directRoutes({
+        origin,
+        rpc: makeRpc({ link: linkEntry(3n, paidState) }),
+        store: direct,
+      });
+      const paidGet = await paidApi.get(req("/api/direct/3"), "3");
+      expect(paidGet.status).toBe(200);
+      const paidBody = await paidGet.json();
+      expect(paidBody.delivery).toEqual({
+        locked: false,
+        preview: "Preview: 120 components",
+        unlocked: {
+          url: "https://vault.example.com/ui-system.fig",
+          note: "Thank you for paying!",
+        },
+      });
+
+      const unlockedRes = await paidApi.delivery(
+        req("/api/direct/3/delivery"),
+        "3",
+      );
+      expect(unlockedRes.status).toBe(200);
+      expect(await unlockedRes.json()).toMatchObject({
+        url: "https://vault.example.com/ui-system.fig",
+        note: "Thank you for paying!",
+        payer,
+        paidAt: "1500",
+      });
+    });
   },
 );

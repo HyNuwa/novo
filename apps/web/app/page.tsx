@@ -108,7 +108,7 @@ function Hero() {
             className="nv-button"
             data-kind="outline"
             data-shape="pixel"
-            href="#direct"
+            href="/demo"
           >
             View live demo
           </a>

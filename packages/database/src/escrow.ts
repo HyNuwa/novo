@@ -118,6 +118,9 @@ export type EscrowMilestoneView = {
   submissions?: EscrowSubmissionView[];
   feedback?: EscrowFeedbackView[];
   evidencePurged?: boolean;
+  hasLockedDelivery?: boolean;
+  deliveryPreview?: string;
+  unlockedDelivery?: { url: string; note?: string };
 };
 
 export type EscrowAgreementView = {
@@ -212,6 +215,9 @@ type RawMilestoneRow = {
   settled_tx_hash: string | null;
   settled_ledger: string | number | bigint | null;
   evidence_purged_at: Date | string | null;
+  delivery_preview: string | null;
+  delivery_url: string | null;
+  delivery_note: string | null;
 };
 
 type RawSubmissionRow = {
@@ -274,6 +280,9 @@ export type ProtectedEscrowStore = {
     creatorAddress: string;
     evidence: EscrowEvidenceItem[];
     submittedAtSec: bigint;
+    lockedDeliveryUrl?: string;
+    lockedDeliveryPreview?: string;
+    lockedDeliveryNote?: string;
   }): Promise<{ version: number; reviewDeadline: bigint }>;
   requestRevision(input: {
     agreementId: string;
@@ -713,6 +722,23 @@ function projectAgreement(
     if (ms.disputed_by !== null) view.disputedBy = ms.disputed_by;
     if (ms.dispute_reason !== null) view.disputeReason = ms.dispute_reason;
     if (ms.evidence_purged_at !== null) view.evidencePurged = true;
+    if (ms.delivery_url !== null) {
+      view.hasLockedDelivery = true;
+      if (ms.delivery_preview !== null) {
+        view.deliveryPreview = ms.delivery_preview;
+      }
+      const clientUnlocked =
+        role === "client" &&
+        (ms.status === "released" ||
+          (ms.status === "resolved" && BigInt(ms.settled_released) > 0n));
+      if (role === "creator" || clientUnlocked) {
+        const unlocked: { url: string; note?: string } = {
+          url: ms.delivery_url,
+        };
+        if (ms.delivery_note !== null) unlocked.note = ms.delivery_note;
+        view.unlockedDelivery = unlocked;
+      }
+    }
     visibleMilestones.push(view);
   }
 
@@ -1090,11 +1116,47 @@ export function protectedEscrowStore(client: Sql): ProtectedEscrowStore {
             ${input.submittedAtSec.toString()}::bigint
           )
         `;
+        let lockedUrl: string | null = null;
+        let lockedPreview: string | null = null;
+        let lockedNote: string | null = null;
+        const rawLockedUrl = input.lockedDeliveryUrl?.trim();
+        if (rawLockedUrl) {
+          if (rawLockedUrl.length > 2048) {
+            throw new Error("Deliverable URL exceeds 2048 characters");
+          }
+          let parsedUrl: URL;
+          try {
+            parsedUrl = new URL(rawLockedUrl);
+          } catch {
+            throw new Error("Deliverable URL must be a valid https:// URL");
+          }
+          if (parsedUrl.protocol !== "https:") {
+            throw new Error("Deliverable URL must use https://");
+          }
+          lockedUrl = rawLockedUrl;
+          const previewTrimmed = input.lockedDeliveryPreview?.trim();
+          if (previewTrimmed) {
+            if (previewTrimmed.length > 280) {
+              throw new Error("Delivery preview exceeds 280 characters");
+            }
+            lockedPreview = previewTrimmed;
+          }
+          const noteTrimmed = input.lockedDeliveryNote?.trim();
+          if (noteTrimmed) {
+            if (noteTrimmed.length > 280) {
+              throw new Error("Delivery note exceeds 280 characters");
+            }
+            lockedNote = noteTrimmed;
+          }
+        }
         await sql`
           UPDATE protected_milestones
           SET status = 'review',
               current_version = ${version},
               review_deadline = ${deadline.toString()}::bigint,
+              delivery_url = COALESCE(${lockedUrl}, delivery_url),
+              delivery_preview = COALESCE(${lockedPreview}, delivery_preview),
+              delivery_note = COALESCE(${lockedNote}, delivery_note),
               updated_at = clock_timestamp()
           WHERE agreement_id = ${input.agreementId}::uuid
             AND milestone_index = ${input.milestoneIndex}

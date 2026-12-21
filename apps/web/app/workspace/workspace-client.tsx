@@ -53,6 +53,8 @@ type OwnerLink = {
   currentPrice?: string;
   paidPrice?: string;
   recipients?: { address: string; bps: number }[];
+  hasLockedDelivery?: boolean;
+  deliveryPreview?: string;
 };
 
 type PreparedPublish = {
@@ -346,6 +348,9 @@ export function WorkspaceClient() {
   const [recipients, setRecipients] = useState<RecipientDraft[]>([
     { id: "r1", address: "", label: "Creator", percent: "100" },
   ]);
+  const [deliveryUrl, setDeliveryUrl] = useState("");
+  const [deliveryPreview, setDeliveryPreview] = useState("");
+  const [deliveryNote, setDeliveryNote] = useState("");
 
   const [clientAddress, setClientAddress] = useState("");
   const [resolverAddress, setResolverAddress] = useState("");
@@ -1439,6 +1444,18 @@ export function WorkspaceClient() {
         const label = row.label.trim();
         if (label) recipientLabels[row.address.trim()] = label;
       }
+      const trimmedDeliveryUrl = deliveryUrl.trim();
+      if (trimmedDeliveryUrl) {
+        try {
+          if (new URL(trimmedDeliveryUrl).protocol !== "https:") {
+            setNotice("Locked deliverable URL must start with https://.");
+            return;
+          }
+        } catch {
+          setNotice("Enter a valid https:// URL for the locked deliverable.");
+          return;
+        }
+      }
       const response = await fetch("/api/workspace/links/submit-publish", {
         method: "POST",
         cache: "no-store",
@@ -1453,6 +1470,17 @@ export function WorkspaceClient() {
           merchantName: merchantName.trim(),
           title: title.trim(),
           recipientLabels,
+          ...(trimmedDeliveryUrl
+            ? {
+                deliveryUrl: trimmedDeliveryUrl,
+                ...(deliveryPreview.trim()
+                  ? { deliveryPreview: deliveryPreview.trim() }
+                  : {}),
+                ...(deliveryNote.trim()
+                  ? { deliveryNote: deliveryNote.trim() }
+                  : {}),
+              }
+            : {}),
         }),
       });
       if (response.status === 401) {
@@ -1469,6 +1497,9 @@ export function WorkspaceClient() {
       if (body.status === "confirmed" && body.linkId && body.sharePath) {
         setPublishedLink({ linkId: body.linkId, sharePath: body.sharePath });
         setPreparedPublish(null);
+        setDeliveryUrl("");
+        setDeliveryPreview("");
+        setDeliveryNote("");
         setAnnouncement(`Published direct link #${body.linkId}.`);
         await fetchLinks(auth.wallet);
         return;
@@ -2588,6 +2619,56 @@ export function WorkspaceClient() {
                       </div>
                     )}
 
+                    <details className="ws-details">
+                      <summary>Pay-to-unlock deliverable (optional)</summary>
+                      <div className="ws-stack" style={{ marginTop: "12px" }}>
+                        <p className="ws-fine">
+                          Attach a final file URL kept on the server until
+                          Stellar confirms this USDC payment.
+                        </p>
+                        <div className="ws-field-group">
+                          <label htmlFor="ws-delivery-url">
+                            Final deliverable URL (https://)
+                          </label>
+                          <input
+                            id="ws-delivery-url"
+                            className="nv-field"
+                            type="url"
+                            maxLength={2048}
+                            placeholder="https://drive.example.com/final-kit.zip"
+                            value={deliveryUrl}
+                            onChange={(e) => setDeliveryUrl(e.target.value)}
+                          />
+                        </div>
+                        <div className="ws-field-group">
+                          <label htmlFor="ws-delivery-preview">
+                            Public preview description
+                          </label>
+                          <input
+                            id="ws-delivery-preview"
+                            className="nv-field"
+                            maxLength={280}
+                            placeholder="Figma Brand Kit + 18 SVG exports"
+                            value={deliveryPreview}
+                            onChange={(e) => setDeliveryPreview(e.target.value)}
+                          />
+                        </div>
+                        <div className="ws-field-group">
+                          <label htmlFor="ws-delivery-note">
+                            Unlock note (shown after payment)
+                          </label>
+                          <input
+                            id="ws-delivery-note"
+                            className="nv-field"
+                            maxLength={280}
+                            placeholder="Includes commercial license and source files."
+                            value={deliveryNote}
+                            onChange={(e) => setDeliveryNote(e.target.value)}
+                          />
+                        </div>
+                      </div>
+                    </details>
+
                     <div className="ws-actions">
                       <button
                         className="nv-button"
@@ -2961,6 +3042,15 @@ export function WorkspaceClient() {
                               #{item.linkId} · {item.title}
                             </strong>
                             <span className="ws-fine">{item.merchantName}</span>
+                            {item.hasLockedDelivery && (
+                              <span
+                                className="nv-status"
+                                data-state="neutral"
+                                style={{ marginTop: "6px" }}
+                              >
+                                Locked delivery
+                              </span>
+                            )}
                           </div>
                           <span
                             className="nv-status"

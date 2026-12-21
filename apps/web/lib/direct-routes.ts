@@ -1,4 +1,9 @@
-import type { DirectCheckoutStore, PaymentAttemptRecord } from "@novo/database";
+import type {
+  DirectCheckoutStore,
+  PaymentAttemptRecord,
+  PublicLinkMetadata,
+  UnlockedDelivery,
+} from "@novo/database";
 import { StrKey } from "@stellar/stellar-sdk";
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
@@ -68,8 +73,9 @@ function serializeAttempt(attempt: PaymentAttemptRecord) {
 
 function serializeLink(
   view: DirectLinkView,
-  meta: { merchantName: string; title: string } | undefined,
+  meta: PublicLinkMetadata | undefined,
   latestAttempt: PaymentAttemptRecord | undefined,
+  unlocked?: UnlockedDelivery,
 ) {
   const state =
     view.state.status === "paid"
@@ -108,6 +114,11 @@ function serializeLink(
     currentPrice?: string;
     currentCredits?: { address: string; amount: string }[];
     latestAttempt?: ReturnType<typeof serializeAttempt>;
+    delivery?: {
+      locked: boolean;
+      preview?: string;
+      unlocked?: { url: string; note?: string };
+    };
   } = {
     linkId: view.linkId.toString(),
     network: view.network,
@@ -143,6 +154,20 @@ function serializeLink(
   }
   if (latestAttempt !== undefined) {
     payload.latestAttempt = serializeAttempt(latestAttempt);
+  }
+  if (meta?.hasLockedDelivery) {
+    const isPaid = view.state.status === "paid";
+    const delivery: NonNullable<typeof payload.delivery> = {
+      locked: !isPaid,
+    };
+    if (meta.deliveryPreview) delivery.preview = meta.deliveryPreview;
+    if (isPaid && unlocked) {
+      delivery.unlocked = {
+        url: unlocked.url,
+        ...(unlocked.note ? { note: unlocked.note } : {}),
+      };
+    }
+    payload.delivery = delivery;
   }
   return payload;
 }
@@ -227,7 +252,47 @@ export function directRoutes(deps: {
           ? deps.store.getLatestAttempt(network, contractId, linkId, payer)
           : Promise.resolve(undefined),
       ]);
-      return json(serializeLink(view, meta, latestAttempt));
+      const unlocked =
+        view.state.status === "paid" && meta?.hasLockedDelivery
+          ? await deps.store.getUnlockedDelivery(network, contractId, linkId)
+          : undefined;
+      return json(serializeLink(view, meta, latestAttempt, unlocked));
+    }),
+
+    delivery: guard(async (_req, rawId) => {
+      const linkId = parseLinkId(rawId);
+      const view = await readDirectLink(deps.rpc, linkId);
+      if (view.state.status !== "paid") {
+        return json(
+          {
+            code: "DELIVERY_LOCKED",
+            error:
+              "Complete the USDC payment on Stellar to unlock this deliverable.",
+          },
+          403,
+        );
+      }
+      const unlocked = await deps.store.getUnlockedDelivery(
+        network,
+        contractId,
+        linkId,
+      );
+      if (!unlocked) {
+        return json(
+          {
+            code: "NOT_FOUND",
+            error: "No deliverable is attached to this payment link.",
+          },
+          404,
+        );
+      }
+      return json({
+        url: unlocked.url,
+        ...(unlocked.note ? { note: unlocked.note } : {}),
+        ...(unlocked.preview ? { preview: unlocked.preview } : {}),
+        payer: view.state.receipt.payer,
+        paidAt: view.state.receipt.at.toString(),
+      });
     }),
 
     prepare: guard(async (req, rawId) => {

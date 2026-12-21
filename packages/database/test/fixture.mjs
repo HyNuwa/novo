@@ -56,6 +56,11 @@ export function testStore() {
       "utf8",
     );
     await pg.unsafe(teamsDdl);
+    const deliveryDdl = await readFile(
+      new URL("../sql/006_locked_deliverables.sql", import.meta.url),
+      "utf8",
+    );
+    await pg.unsafe(deliveryDdl);
   });
   afterAll(async () => {
     await pg.end();

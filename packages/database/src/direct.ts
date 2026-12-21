@@ -3,6 +3,14 @@ import postgres, { type Sql } from "postgres";
 export type PublicLinkMetadata = {
   merchantName: string;
   title: string;
+  hasLockedDelivery?: boolean;
+  deliveryPreview?: string;
+};
+
+export type UnlockedDelivery = {
+  url: string;
+  note?: string;
+  preview?: string;
 };
 
 export type OwnerLinkRecord = PublicLinkMetadata & {
@@ -21,6 +29,9 @@ export type SaveLinkMetadataInput = {
   merchantName: string;
   title: string;
   recipientLabels: Record<string, string>;
+  deliveryPreview?: string;
+  deliveryUrl?: string;
+  deliveryNote?: string;
 };
 
 export type PaymentAttemptStatus = "pending" | "confirmed" | "failed";
@@ -54,6 +65,11 @@ export type DirectCheckoutStore = {
     contractId: string,
     onChainId: bigint,
   ): Promise<PublicLinkMetadata | undefined>;
+  getUnlockedDelivery(
+    network: string,
+    contractId: string,
+    onChainId: bigint,
+  ): Promise<UnlockedDelivery | undefined>;
   listOwnerLinks(
     ownerId: string,
     network: string,
@@ -109,8 +125,41 @@ type RawOwnerLinkRow = {
   merchant_name: string;
   title: string;
   recipient_labels: Record<string, string> | string;
+  delivery_preview: string | null;
+  has_locked_delivery: boolean;
   created_at: Date | string;
 };
+
+function normalizeHttpsUrl(raw?: string): string | undefined {
+  const trimmed = raw?.trim();
+  if (!trimmed) return undefined;
+  if (trimmed.length > 2048) {
+    throw new Error("Deliverable URL exceeds 2048 characters");
+  }
+  let parsed: URL;
+  try {
+    parsed = new URL(trimmed);
+  } catch {
+    throw new Error("Deliverable URL must be a valid https:// URL");
+  }
+  if (parsed.protocol !== "https:") {
+    throw new Error("Deliverable URL must use https://");
+  }
+  return trimmed;
+}
+
+function normalizeOptionalText(
+  raw: string | undefined,
+  maxLen: number,
+  label: string,
+): string | undefined {
+  const trimmed = raw?.trim();
+  if (!trimmed) return undefined;
+  if (trimmed.length > maxLen) {
+    throw new Error(`${label} exceeds ${maxLen} characters`);
+  }
+  return trimmed;
+}
 
 function toDate(value: Date | string): Date {
   return value instanceof Date ? value : new Date(value);
@@ -126,7 +175,7 @@ function toLabels(
 }
 
 function mapOwnerLink(row: RawOwnerLinkRow): OwnerLinkRecord {
-  return {
+  const out: OwnerLinkRecord = {
     network: row.network,
     contractId: row.contract_id,
     onChainId: BigInt(row.on_chain_id),
@@ -135,6 +184,11 @@ function mapOwnerLink(row: RawOwnerLinkRow): OwnerLinkRecord {
     recipientLabels: toLabels(row.recipient_labels),
     createdAt: toDate(row.created_at),
   };
+  if (row.has_locked_delivery) {
+    out.hasLockedDelivery = true;
+    if (row.delivery_preview) out.deliveryPreview = row.delivery_preview;
+  }
+  return out;
 }
 
 function mapAttempt(row: RawAttemptRow): PaymentAttemptRecord {
@@ -196,6 +250,13 @@ export function localDirectCheckoutStore(
 export function directCheckoutStore(client: Sql): DirectCheckoutStore {
   return {
     async saveLinkMetadata(input) {
+      const deliveryUrl = normalizeHttpsUrl(input.deliveryUrl);
+      const deliveryPreview = deliveryUrl
+        ? normalizeOptionalText(input.deliveryPreview, 280, "Delivery preview")
+        : undefined;
+      const deliveryNote = deliveryUrl
+        ? normalizeOptionalText(input.deliveryNote, 280, "Delivery note")
+        : undefined;
       const [row] = await client<RawOwnerLinkRow[]>`
         INSERT INTO direct_links (
           network,
@@ -204,7 +265,10 @@ export function directCheckoutStore(client: Sql): DirectCheckoutStore {
           owner_id,
           merchant_name,
           title,
-          recipient_labels
+          recipient_labels,
+          delivery_preview,
+          delivery_url,
+          delivery_note
         )
         VALUES (
           ${input.network},
@@ -213,7 +277,10 @@ export function directCheckoutStore(client: Sql): DirectCheckoutStore {
           ${input.ownerId}::uuid,
           ${input.merchantName},
           ${input.title},
-          ${JSON.stringify(input.recipientLabels)}::jsonb
+          ${JSON.stringify(input.recipientLabels)}::jsonb,
+          ${deliveryPreview ?? null},
+          ${deliveryUrl ?? null},
+          ${deliveryNote ?? null}
         )
         RETURNING
           network,
@@ -222,6 +289,8 @@ export function directCheckoutStore(client: Sql): DirectCheckoutStore {
           merchant_name,
           title,
           recipient_labels,
+          delivery_preview,
+          (delivery_url IS NOT NULL) AS has_locked_delivery,
           created_at
       `;
       if (!row) throw new Error("Failed to save direct link metadata");
@@ -229,16 +298,57 @@ export function directCheckoutStore(client: Sql): DirectCheckoutStore {
     },
 
     async getPublicLink(network, contractId, onChainId) {
-      // Public checkout never reads owner_id or recipient_labels (ADR-0014).
-      const [row] = await client<{ merchant_name: string; title: string }[]>`
-        SELECT merchant_name, title
+      // Public checkout never reads owner_id, recipient_labels, delivery_url, or delivery_note (ADR-0014).
+      const [row] = await client<
+        {
+          merchant_name: string;
+          title: string;
+          delivery_preview: string | null;
+          has_locked_delivery: boolean;
+        }[]
+      >`
+        SELECT
+          merchant_name,
+          title,
+          delivery_preview,
+          (delivery_url IS NOT NULL) AS has_locked_delivery
         FROM direct_links
         WHERE network = ${network}
           AND contract_id = ${contractId}
           AND on_chain_id = ${onChainId.toString()}::bigint
       `;
       if (!row) return undefined;
-      return { merchantName: row.merchant_name, title: row.title };
+      const out: PublicLinkMetadata = {
+        merchantName: row.merchant_name,
+        title: row.title,
+      };
+      if (row.has_locked_delivery) {
+        out.hasLockedDelivery = true;
+        if (row.delivery_preview) out.deliveryPreview = row.delivery_preview;
+      }
+      return out;
+    },
+
+    async getUnlockedDelivery(network, contractId, onChainId) {
+      const [row] = await client<
+        {
+          delivery_url: string;
+          delivery_note: string | null;
+          delivery_preview: string | null;
+        }[]
+      >`
+        SELECT delivery_url, delivery_note, delivery_preview
+        FROM direct_links
+        WHERE network = ${network}
+          AND contract_id = ${contractId}
+          AND on_chain_id = ${onChainId.toString()}::bigint
+          AND delivery_url IS NOT NULL
+      `;
+      if (!row) return undefined;
+      const out: UnlockedDelivery = { url: row.delivery_url };
+      if (row.delivery_note) out.note = row.delivery_note;
+      if (row.delivery_preview) out.preview = row.delivery_preview;
+      return out;
     },
 
     async listOwnerLinks(ownerId, network, contractId) {
@@ -250,6 +360,8 @@ export function directCheckoutStore(client: Sql): DirectCheckoutStore {
           merchant_name,
           title,
           recipient_labels,
+          delivery_preview,
+          (delivery_url IS NOT NULL) AS has_locked_delivery,
           created_at
         FROM direct_links
         WHERE owner_id = ${ownerId}::uuid

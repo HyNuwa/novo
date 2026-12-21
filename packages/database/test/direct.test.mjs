@@ -167,5 +167,59 @@ describe.skipIf(!process.env.NOVO_LOCAL_DB_PASSWORD)(
       const byHash = await direct.getAttemptByHash(network, "hash_retry");
       expect(byHash?.authorizedPrice).toBe(largePrice);
     });
+
+    test("stores locked deliverables separately from public metadata and rejects non-HTTPS URLs", async () => {
+      const ownerVault = await createOwner("GOWNER_VAULT");
+
+      await expect(
+        direct.saveLinkMetadata({
+          network,
+          contractId,
+          onChainId: 99n,
+          ownerId: ownerVault,
+          merchantName: "Studio Vault",
+          title: "Bad URL",
+          recipientLabels: {},
+          deliveryUrl: "javascript:alert(1)",
+        }),
+      ).rejects.toThrow("https://");
+
+      const saved = await direct.saveLinkMetadata({
+        network,
+        contractId,
+        onChainId: 100n,
+        ownerId: ownerVault,
+        merchantName: "Studio Vault",
+        title: "Brand Kit",
+        recipientLabels: { GRECIP1: "Studio" },
+        deliveryPreview: "Figma file + 18 SVG exports",
+        deliveryUrl: "https://files.example.com/brand-kit.zip",
+        deliveryNote: "Includes commercial license.",
+      });
+      expect(saved.hasLockedDelivery).toBe(true);
+      expect(saved.deliveryPreview).toBe("Figma file + 18 SVG exports");
+      expect("deliveryUrl" in saved).toBe(false);
+
+      const pub = await direct.getPublicLink(network, contractId, 100n);
+      expect(pub).toEqual({
+        merchantName: "Studio Vault",
+        title: "Brand Kit",
+        hasLockedDelivery: true,
+        deliveryPreview: "Figma file + 18 SVG exports",
+      });
+      expect("deliveryUrl" in pub).toBe(false);
+      expect("deliveryNote" in pub).toBe(false);
+
+      const unlocked = await direct.getUnlockedDelivery(
+        network,
+        contractId,
+        100n,
+      );
+      expect(unlocked).toEqual({
+        url: "https://files.example.com/brand-kit.zip",
+        note: "Includes commercial license.",
+        preview: "Figma file + 18 SVG exports",
+      });
+    });
   },
 );

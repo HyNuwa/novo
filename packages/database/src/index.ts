@@ -21,6 +21,7 @@ export {
   type PublicLinkMetadata,
   type RecordPendingAttemptInput,
   type SaveLinkMetadataInput,
+  type UnlockedDelivery,
 } from "./direct";
 
 export {
