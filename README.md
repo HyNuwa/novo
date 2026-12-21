@@ -2,11 +2,19 @@
 
 **One USDC payment link for the whole team.** A client pays once. A Soroban contract on Stellar Testnet splits the payment between collaborators. For work delivered in stages, the client can fund an escrow and release each milestone separately.
 
-[Run the demo](#run-the-demo) · [See the screens](#payment-flows) · [How Stellar fits in](#how-stellar-fits-in) · [Testnet evidence](docs/testnet-evidence.md)
+[Live demo](https://novoweb-production-6a96a63f.up.railway.app) · [Run locally](#run-the-demo) · [See the screens](#payment-flows) · [How Stellar fits in](#how-stellar-fits-in) · [Testnet evidence](docs/testnet-evidence.md)
 
 ![Novo showing a 500 USDC Brand Sprint quote, a 450 USDC early price and a 70/30 team split](docs/screenshots/home.png)
 
-> **Testnet pilot only.** The screenshots show the interactive local demo with sample data. It does not publish links, connect a wallet or transfer funds.
+> **Testnet pilot only.** The screenshots show the interactive demo with sample data. It does not publish links, connect a wallet or transfer funds.
+
+## Live demo
+
+Open [novoweb-production-6a96a63f.up.railway.app](https://novoweb-production-6a96a63f.up.railway.app) on Railway (`Postgres` + `web` + `worker`):
+
+- Select **View live demo** to explore payment rules, early-bird pricing, atomic splits and checkout previews without a wallet.
+- Open `/workspace` with **Varial (Freighter)** switched to **Stellar Testnet** to sign in via SEP-10 and create direct payment links, saved teams or milestone-protected escrow agreements.
+- Check process liveness at [`/api/health`](https://novoweb-production-6a96a63f.up.railway.app/api/health) (`{"service":"novo-web","status":"ok"}`).
 
 ## Run the demo
 
@@ -83,8 +91,8 @@ A wallet signs a SEP-10 challenge to open the workspace. That signature does not
 
 For **Launch App** and the authenticated workspace, stop the demo first. You will need Docker Compose and a desktop wallet set to Stellar Testnet.
 
-1. Set `NOVO_LOCAL_DB_PASSWORD` in your shell, then run `docker compose up -d --wait db` and `pnpm db:check`. Expect `Local PostgreSQL ready`.
-2. In a fresh local database schema, apply the [SQL migrations](packages/database/sql) once, in order from `001` through `005`. Set `NOVO_DB_SCHEMA` to that schema in the server shell.
+1. Set `NOVO_LOCAL_DB_PASSWORD` in your shell, then run `docker compose up -d --wait db` and `pnpm db:check`. Expect `Local PostgreSQL ready`. (Hosted deployments use `DATABASE_URL`; see the [Railway deployment guide](docs/railway-deployment.md).)
+2. Apply SQL migrations `001` through `005` with the idempotent runner `pnpm db:migrate` (use `NOVO_DB_SCHEMA` if targeting a dedicated schema).
 3. Set `NOVO_ORIGIN=http://127.0.0.1:3000` and configure the [server signing key and matching public address](docs/local-development.md#testnet-sign-in-api). Never use a payer's secret key. Protected checkout is opt-in via `NOVO_PROTECTED_CHECKOUT_ENABLED=true` and requires verified Testnet contracts.
 4. Restart `pnpm dev`. Choose **Launch App** → **Connect Varial (Freighter)**. Verify the account and hostname before signing the login challenge.
 
@@ -111,6 +119,6 @@ For **Launch App** and the authenticated workspace, stop the demo first. You wil
 
 ## Documentation
 
-- [Documentation index](docs/README.md) · [Delivery roadmap](docs/roadmap.md)
+- [Documentation index](docs/README.md) · [Railway deployment](docs/railway-deployment.md) · [Delivery roadmap](docs/roadmap.md)
 - [Pilot scorecard](docs/pilot-scorecard.md) · [Testnet evidence](docs/testnet-evidence.md)
 - [Design system](DESIGN.md) · [Glossary](GLOSSARY.md)
