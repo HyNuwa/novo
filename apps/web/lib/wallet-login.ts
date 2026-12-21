@@ -1,4 +1,8 @@
 import { assertNetwork, validateSignIn } from "@novo/identity";
+import {
+  getExpectedNetworkPassphrase,
+  getNetworkDisplayName,
+} from "./network-config";
 
 export type Identity = { account: string; network: string };
 type Provider = {
@@ -43,9 +47,11 @@ export async function connect(signal: AbortSignal) {
   if (identity.account !== address)
     throw new Error("Wallet changed. Reconnect.");
   try {
-    assertNetwork(identity.network);
+    assertNetwork(identity.network, getExpectedNetworkPassphrase());
   } catch {
-    throw new Error("Switch your wallet to Stellar Testnet and reconnect.");
+    throw new Error(
+      `Switch your wallet to ${getNetworkDisplayName()} and reconnect.`,
+    );
   }
   return {
     identity,
@@ -93,6 +99,7 @@ export async function login(
   domain: string,
   send = request,
   signal?: AbortSignal,
+  expectedNetwork = getExpectedNetworkPassphrase(),
 ) {
   async function live() {
     signal?.throwIfAborted();
@@ -105,11 +112,11 @@ export async function login(
       throw new Error("Wallet changed");
     return current;
   }
-  assertNetwork(identity.network);
+  assertNetwork(identity.network, expectedNetwork);
   const { xdr } = await send("challenge", await live());
   if (!xdr) throw new Error("Missing challenge");
   await live();
-  validateSignIn(xdr, identity, signer, domain);
+  validateSignIn(xdr, identity, signer, domain, expectedNetwork);
   const signedXdr = await walletReply(provider.sign(xdr), signal);
   const { accountId: id } = await send("verify", {
     ...(await live()),

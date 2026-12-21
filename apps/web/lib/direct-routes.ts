@@ -4,7 +4,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import {
   SettlementError,
-  TESTNET_DIRECT_PIN,
+  getActiveDirectPin,
   preparePay,
   readDirectLink,
   reconcileTransaction,
@@ -180,7 +180,7 @@ export function directRoutes(deps: {
   rpc: SettlementRpc;
   store: DirectCheckoutStore;
 }) {
-  const { network, contractId } = TESTNET_DIRECT_PIN;
+  const { network, contractId } = getActiveDirectPin();
 
   function guard(
     handle: (req: NextRequest, rawId: string) => Promise<NextResponse>,

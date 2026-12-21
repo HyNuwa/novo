@@ -14,6 +14,7 @@ import {
   previewReleaseBreakdown,
 } from "../../lib/escrow-format";
 import logo from "../../design/novo.svg";
+import { getExplorerTxUrl } from "../../lib/network-config";
 import type {
   connect as connectWallet,
   login as loginWallet,
@@ -1853,7 +1854,7 @@ export function WorkspaceClient() {
                           <a
                             className="nv-button"
                             data-kind="outline"
-                            href={`https://stellar.expert/explorer/testnet/tx/${item.txHash}`}
+                            href={getExplorerTxUrl(item.txHash)}
                             target="_blank"
                             rel="noreferrer"
                           >

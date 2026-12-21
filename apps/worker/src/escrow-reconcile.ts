@@ -18,7 +18,7 @@ import {
 } from "@stellar/stellar-sdk";
 import type { Sql } from "postgres";
 import {
-  TESTNET_ESCROW_PINS,
+  getActiveEscrowPins,
   bindingFromView,
   expectedTargetForAction,
   verifyAgreementContracts,
@@ -29,7 +29,6 @@ type Reader = Pick<
   rpc.Server,
   "getNetwork" | "getTransaction" | "getLedgerEntries"
 >;
-const { network, feeBps } = TESTNET_ESCROW_PINS;
 
 function requireProof(valid: unknown): asserts valid {
   if (!valid) throw new Error("Inconsistent escrow observation");
@@ -52,6 +51,7 @@ function invocation(
       result.txHash === hash &&
       (a.ledger === undefined || a.ledger === BigInt(result.ledger)),
   );
+  const { network } = getActiveEscrowPins();
   const tx = new Transaction(envelope, network);
   const op = tx.operations[0];
   requireProof(
@@ -199,6 +199,7 @@ async function projectMilestone(
         );
         return;
       }
+      const { feeBps } = getActiveEscrowPins();
       if (release) {
         const b = calculateProtectedRelease(gross, feeBps, recipients);
         requireProof(
@@ -292,6 +293,7 @@ async function observe(
   ledger: number,
   summary: Summary,
 ) {
+  const { network } = getActiveEscrowPins();
   const successes: Observation[] = [];
   for (const a of attempts) {
     try {
@@ -376,6 +378,7 @@ async function projectFunding(
 }
 
 export async function reconcileEscrow(server: Reader, db: Sql) {
+  const { network, feeBps } = getActiveEscrowPins();
   const store = protectedEscrowStore(db);
 
   const queue = await escrowRecoveryQueue(db, network);

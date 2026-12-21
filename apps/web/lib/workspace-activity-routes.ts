@@ -7,7 +7,7 @@ import type {
 } from "@novo/database";
 import type { createIdentity } from "@novo/identity";
 import { NextRequest, NextResponse } from "next/server";
-import { TESTNET_DIRECT_PIN } from "./direct-settlement";
+import { getActiveDirectPin } from "./direct-settlement";
 
 const ID_PATTERN = /^[1-9]\d{0,18}$/;
 const ALLOWED_STATUSES = new Set([
@@ -73,7 +73,7 @@ export function workspaceActivityRoutes(deps: {
   auth: ReturnType<typeof createIdentity>;
   reconciliation: ReconciliationStore;
 }) {
-  const { network, contractId } = TESTNET_DIRECT_PIN;
+  const { network, contractId } = getActiveDirectPin();
   const secure = deps.origin.startsWith("https://");
   const sessionCookie = (secure ? "__Host-novo-" : "novo-local-") + "session";
   const cookieOptions = {

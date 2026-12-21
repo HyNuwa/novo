@@ -2,18 +2,24 @@ import { workspaceStore } from "@novo/database";
 import { createIdentity, signingKey } from "@novo/identity";
 import { NextRequest, NextResponse } from "next/server";
 import { authRoutes } from "./auth";
-import { getServerDb, readServerOrigin } from "./server-config";
+import {
+  getServerDb,
+  readServerNetwork,
+  readServerOrigin,
+} from "./server-config";
 
 function configure() {
   const { NOVO_AUTH_SECRET } = process.env;
   if (!NOVO_AUTH_SECRET) throw new Error("Missing configuration");
   const url = readServerOrigin();
+  const expectedNetwork = readServerNetwork();
   const identity = createIdentity(
     signingKey(NOVO_AUTH_SECRET),
     url.hostname,
     workspaceStore(getServerDb()),
+    expectedNetwork,
   );
-  return authRoutes(url.origin, identity);
+  return authRoutes(url.origin, identity, expectedNetwork);
 }
 
 let routes: ReturnType<typeof configure> | undefined;

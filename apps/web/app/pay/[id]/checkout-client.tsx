@@ -4,6 +4,10 @@ import Image from "next/image";
 import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
 import logo from "../../../design/novo.svg";
+import {
+  getExplorerTxUrl,
+  getNetworkDisplayName,
+} from "../../../lib/network-config";
 import type { connect as connectWallet } from "../../../lib/wallet-login";
 import "./checkout.css";
 
@@ -476,13 +480,15 @@ export function DirectCheckout({ linkId }: { linkId: string }) {
     link.deploymentVerified &&
     !pendingTxHash;
 
+  const networkLabel = getNetworkDisplayName();
+
   return (
     <div className="direct-checkout" data-surface="ice">
       <div className="dc-top">
         <Link className="dc-brand" href="/" aria-label="Novo home">
           <Image src={logo} alt="Novo" width={114} height={34} unoptimized />
         </Link>
-        <span className="nv-label">Stellar Testnet</span>
+        <span className="nv-label">{networkLabel}</span>
       </div>
 
       <div className="dc-sr-only" aria-live="polite" role="status">
@@ -497,7 +503,7 @@ export function DirectCheckout({ linkId }: { linkId: string }) {
               <span className="nv-muted">Checking payment…</span>
             </div>
             <hr className="dc-rule" />
-            <p className="nv-muted">Reading live terms from Stellar Testnet.</p>
+            <p className="nv-muted">Reading live terms from {networkLabel}.</p>
           </div>
         )}
 
@@ -533,8 +539,9 @@ export function DirectCheckout({ linkId }: { linkId: string }) {
               <div className="dc-notice">
                 <strong>Contract verification mismatch</strong>
                 <p className="nv-muted">
-                  Signing is blocked until the pinned Testnet contract and USDC
-                  asset match. Previously confirmed receipts remain readable.
+                  Signing is blocked until the pinned {networkLabel} contract
+                  and USDC asset match. Previously confirmed receipts remain
+                  readable.
                 </p>
               </div>
             )}
@@ -671,7 +678,7 @@ export function DirectCheckout({ linkId }: { linkId: string }) {
                   <a
                     className="nv-button"
                     data-kind="outline"
-                    href={`https://stellar.expert/explorer/testnet/tx/${confirmedTxHash}`}
+                    href={getExplorerTxUrl(confirmedTxHash)}
                     target="_blank"
                     rel="noreferrer"
                   >
@@ -704,7 +711,7 @@ export function DirectCheckout({ linkId }: { linkId: string }) {
                 <strong>Waiting for confirmation</strong>
                 <p className="nv-muted">
                   Do not submit another payment while this attempt is still
-                  pending on Stellar Testnet.
+                  pending on {networkLabel}.
                 </p>
                 <code className="dc-code">{pendingTxHash}</code>
                 <button
@@ -732,7 +739,7 @@ export function DirectCheckout({ linkId }: { linkId: string }) {
                 </button>
                 <p className="dc-fine">
                   No Novo account or sign-in signature required. Connecting only
-                  reads your Testnet address to simulate exact fees.
+                  reads your {networkLabel} address to simulate exact fees.
                 </p>
               </div>
             )}
@@ -743,7 +750,7 @@ export function DirectCheckout({ linkId }: { linkId: string }) {
                   <span className="nv-label">Signing account</span>
                   <code className="dc-code">{wallet.identity.account}</code>
                   <p className="dc-fine">
-                    Immediate, irreversible Testnet distribution to the
+                    Immediate, irreversible {networkLabel} distribution to the
                     addresses above. No funds are held by Novo.
                   </p>
                 </div>
@@ -773,7 +780,7 @@ export function DirectCheckout({ linkId }: { linkId: string }) {
 
             <hr className="dc-rule" />
             <p className="dc-fine">
-              Direct settlement on Stellar Testnet · Contract{" "}
+              Direct settlement on {networkLabel} · Contract{" "}
               <code className="dc-code">{link.contractId}</code>
             </p>
           </>

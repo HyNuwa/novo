@@ -1,7 +1,11 @@
 import { savedTeamsStore, workspaceStore } from "@novo/database";
 import { createIdentity, signingKey } from "@novo/identity";
 import { NextRequest, NextResponse } from "next/server";
-import { getServerDb, readServerOrigin } from "./server-config";
+import {
+  getServerDb,
+  readServerNetwork,
+  readServerOrigin,
+} from "./server-config";
 import { workspaceTeamsRoutes } from "./workspace-teams-routes";
 
 function configure() {
@@ -17,6 +21,7 @@ function configure() {
       signingKey(NOVO_AUTH_SECRET),
       url.hostname,
       workspaceStore(db),
+      readServerNetwork(),
     ),
     teams: savedTeamsStore(db),
   });

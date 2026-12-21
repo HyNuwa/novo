@@ -3,7 +3,11 @@ import { createIdentity, signingKey } from "@novo/identity";
 import { NextRequest, NextResponse } from "next/server";
 import { createTestnetEscrowRpc } from "./protected-escrow";
 import { protectedEscrowRoutes } from "./protected-routes";
-import { getServerDb, readServerOrigin } from "./server-config";
+import {
+  getServerDb,
+  readServerNetwork,
+  readServerOrigin,
+} from "./server-config";
 
 function configure() {
   const enabled = process.env.NOVO_PROTECTED_CHECKOUT_ENABLED === "true";
@@ -16,7 +20,9 @@ function configure() {
   }
   const url = readServerOrigin();
   const db = getServerDb();
-  const defaultFeeAddress = process.env.NOVO_TESTNET_ESCROW_FEE_ADDRESS;
+  const defaultFeeAddress =
+    process.env.NOVO_ESCROW_FEE_ADDRESS ??
+    process.env.NOVO_TESTNET_ESCROW_FEE_ADDRESS;
   return protectedEscrowRoutes({
     origin: url.origin,
     enabled: true,
@@ -24,6 +30,7 @@ function configure() {
       signingKey(NOVO_AUTH_SECRET),
       url.hostname,
       workspaceStore(db),
+      readServerNetwork(),
     ),
     rpc: createTestnetEscrowRpc(),
     escrow: protectedEscrowStore(db),

@@ -1,4 +1,13 @@
 import { createDatabaseClient } from "@novo/database";
+import { resolveStellarNetwork } from "@novo/identity";
+
+export function readServerNetwork(
+  env: Readonly<Record<string, string | undefined>> = process.env,
+): string {
+  return resolveStellarNetwork(
+    env.NOVO_STELLAR_NETWORK ?? env.NEXT_PUBLIC_NOVO_STELLAR_NETWORK,
+  );
+}
 
 export function readServerOrigin(
   env: Readonly<Record<string, string | undefined>> = process.env,

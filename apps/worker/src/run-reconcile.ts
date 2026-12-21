@@ -2,7 +2,10 @@ import { createDatabaseClient } from "@novo/database/connection";
 import { directCheckoutStore } from "@novo/database/direct";
 import { reconciliationStore } from "@novo/database/reconciliation";
 import { rpc } from "@stellar/stellar-sdk";
-import { reconcileDirectSettlement } from "./reconcile.ts";
+import {
+  getActiveReconcilePin,
+  reconcileDirectSettlement,
+} from "./reconcile.ts";
 import {
   parseReconcileIntervalMs,
   watchReconcile,
@@ -15,6 +18,7 @@ if (args.length > 0 && !watchMode) {
 }
 
 const intervalMs = watchMode ? parseReconcileIntervalMs(process.env) : 0;
+const pin = getActiveReconcilePin(process.env);
 
 const db = createDatabaseClient(process.env, {
   max: 2,
@@ -22,15 +26,19 @@ const db = createDatabaseClient(process.env, {
   statementTimeoutMs: 30_000,
 });
 
-const server = new rpc.Server("https://soroban-testnet.stellar.org", {
+const server = new rpc.Server(pin.rpcUrl, {
   timeout: 15_000,
 });
 
 async function runPass(): Promise<number> {
-  const summary = await reconcileDirectSettlement(server, {
-    reconciliation: reconciliationStore(db),
-    direct: directCheckoutStore(db),
-  });
+  const summary = await reconcileDirectSettlement(
+    server,
+    {
+      reconciliation: reconciliationStore(db),
+      direct: directCheckoutStore(db),
+    },
+    pin,
+  );
   if (process.env.NOVO_PROTECTED_CHECKOUT_ENABLED === "true") {
     const { reconcileEscrow } = await import("./escrow-reconcile.ts");
     const escrow = await reconcileEscrow(server, db);

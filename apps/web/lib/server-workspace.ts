@@ -2,7 +2,11 @@ import { directCheckoutStore, workspaceStore } from "@novo/database";
 import { createIdentity, signingKey } from "@novo/identity";
 import { NextRequest, NextResponse } from "next/server";
 import { createTestnetRpc } from "./direct-settlement";
-import { getServerDb, readServerOrigin } from "./server-config";
+import {
+  getServerDb,
+  readServerNetwork,
+  readServerOrigin,
+} from "./server-config";
 import { workspaceLinksRoutes } from "./workspace-links-routes";
 
 function configure() {
@@ -18,6 +22,7 @@ function configure() {
       signingKey(NOVO_AUTH_SECRET),
       url.hostname,
       workspaceStore(db),
+      readServerNetwork(),
     ),
     rpc: createTestnetRpc(),
     store: directCheckoutStore(db),

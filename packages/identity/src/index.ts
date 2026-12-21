@@ -8,12 +8,31 @@ import {
 
 export const signingKey = (secret: string) => Keypair.fromSecret(secret);
 
-export function challengeId(xdr: string) {
-  return hex(new Transaction(xdr, Networks.TESTNET).hash());
+export function resolveStellarNetwork(raw?: string): string {
+  const mode = raw?.trim().toLowerCase();
+  if (!mode || mode === "testnet") return Networks.TESTNET;
+  if (mode === "mainnet" || mode === "public") return Networks.PUBLIC;
+  throw new Error("Invalid Stellar network");
 }
 
-export function assertNetwork(network: string) {
-  if (network !== Networks.TESTNET) throw new Error("Testnet required");
+export function challengeId(
+  xdr: string,
+  expectedNetwork: string = Networks.TESTNET,
+) {
+  return hex(new Transaction(xdr, expectedNetwork).hash());
+}
+
+export function assertNetwork(
+  network: string,
+  expectedNetwork: string = Networks.TESTNET,
+) {
+  if (network !== expectedNetwork) {
+    throw new Error(
+      expectedNetwork === Networks.PUBLIC
+        ? "Mainnet required"
+        : "Testnet required",
+    );
+  }
 }
 
 type Wallet = { account: string; network: string };
@@ -24,8 +43,9 @@ export function validateSignIn(
   wallet: Wallet,
   signer: string,
   domain: string,
+  expectedNetwork: string = Networks.TESTNET,
 ) {
-  assertNetwork(wallet.network);
+  assertNetwork(wallet.network, expectedNetwork);
   const { tx, clientAccountID } = WebAuth.readChallengeTx(
     xdr,
     signer,
@@ -65,6 +85,7 @@ export function createIdentity(
   server: Keypair,
   domain: string,
   store: WorkspaceStore,
+  expectedNetwork: string = Networks.TESTNET,
 ) {
   const signer = server.publicKey();
   async function sessionHash(token: string) {
@@ -76,7 +97,7 @@ export function createIdentity(
   }
   return {
     async createChallenge({ account, network }: Wallet) {
-      assertNetwork(network);
+      assertNetwork(network, expectedNetwork);
       if (!StrKey.isValidEd25519PublicKey(account) || account === signer)
         throw new Error("Invalid wallet");
       const xdr = WebAuth.buildChallengeTx(
@@ -93,7 +114,7 @@ export function createIdentity(
     },
 
     async verifyChallenge({ account, network }: Wallet, signed: string) {
-      assertNetwork(network);
+      assertNetwork(network, expectedNetwork);
       const { tx, clientAccountID } = WebAuth.readChallengeTx(
         signed,
         signer,
@@ -133,7 +154,7 @@ export function createIdentity(
         (!wallet ||
           session.account !== wallet.account ||
           session.network !== wallet.network ||
-          wallet.network !== Networks.TESTNET)
+          wallet.network !== expectedNetwork)
       ) {
         await store.revoke(digest);
         throw new Error("Access denied");

@@ -4,7 +4,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import {
   SettlementError,
-  TESTNET_DIRECT_PIN,
+  getActiveDirectPin,
   prepareCancel,
   preparePublish,
   readDirectLink,
@@ -94,7 +94,7 @@ export function workspaceLinksRoutes(deps: {
   rpc: SettlementRpc;
   store: DirectCheckoutStore;
 }) {
-  const { network, contractId } = TESTNET_DIRECT_PIN;
+  const { network, contractId } = getActiveDirectPin();
   const secure = deps.origin.startsWith("https://");
   const sessionCookie = (secure ? "__Host-novo-" : "novo-local-") + "session";
   const cookieOptions = {

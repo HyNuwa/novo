@@ -9,7 +9,7 @@ import { z } from "zod";
 import {
   LOCK_RISK_DISCLOSURE,
   ProtectedEscrowError,
-  TESTNET_ESCROW_PINS,
+  getActiveEscrowPins,
   expectedTargetForAction,
   inspectDeployProgress,
   prepareEscrowAction,
@@ -231,7 +231,7 @@ export function protectedEscrowRoutes(deps: {
   defaultFeeAddress?: string;
   nowSec?: () => bigint;
 }) {
-  const { network, usdcSac, feeBps } = TESTNET_ESCROW_PINS;
+  const { network, usdcSac, feeBps } = getActiveEscrowPins();
   const secure = deps.origin.startsWith("https://");
   const sessionCookie = (secure ? "__Host-novo-" : "novo-local-") + "session";
   const cookieOptions = {

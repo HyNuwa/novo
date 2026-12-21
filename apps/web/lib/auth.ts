@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { challengeId, type createIdentity } from "@novo/identity";
 import { z } from "zod";
+import { STELLAR_TESTNET_PASSPHRASE } from "./network-config";
 
 const wallet = z.object({
   account: z.string().length(56),
@@ -15,6 +16,7 @@ const json = (body: object, status = 200) =>
 export function authRoutes(
   origin: string,
   auth: ReturnType<typeof createIdentity>,
+  expectedNetwork: string = STELLAR_TESTNET_PASSPHRASE,
 ) {
   const secure = origin.startsWith("https://");
   const prefix = secure ? "__Host-novo-" : "novo-local-";
@@ -33,7 +35,10 @@ export function authRoutes(
     async challenge(req: NextRequest) {
       const xdr = await auth.createChallenge(wallet.parse(await req.json()));
       const res = json({ xdr });
-      res.cookies.set(challenge, challengeId(xdr), { ...options, maxAge: 300 });
+      res.cookies.set(challenge, challengeId(xdr, expectedNetwork), {
+        ...options,
+        maxAge: 300,
+      });
       return res;
     },
 
@@ -43,7 +48,10 @@ export function authRoutes(
           .extend({ signedXdr: z.string().min(1).max(8192) })
           .strict()
           .parse(await req.json());
-        if (req.cookies.get(challenge)?.value !== challengeId(signedXdr))
+        if (
+          req.cookies.get(challenge)?.value !==
+          challengeId(signedXdr, expectedNetwork)
+        )
           return json({ error: "Unauthorized" }, 401);
         const { token, accountId } = await auth.verifyChallenge(
           identity,

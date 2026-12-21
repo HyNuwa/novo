@@ -8,11 +8,25 @@ import { calculateSplit } from "@novo/domain";
 import {
   Contract,
   Networks,
+  StrKey,
   nativeToScVal,
   rpc,
   scValToNative,
   xdr,
 } from "@stellar/stellar-sdk";
+
+const MAINNET_USDC_SAC =
+  "CCW67TSZV3SSS2HXMBQ5JFGCKJNXKZM7UQUWUZPUTHXSTZLEO7SJMI75";
+const HEX64_RE = /^[0-9a-f]{64}$/;
+
+export type ReconcilePin = {
+  readonly network: string;
+  readonly rpcUrl: string;
+  readonly contractId: string;
+  readonly wasmDigest: string;
+  readonly usdcSac: string;
+  readonly maxScanId: bigint;
+};
 
 export const TESTNET_RECONCILE_PIN = {
   network: Networks.TESTNET,
@@ -22,6 +36,85 @@ export const TESTNET_RECONCILE_PIN = {
   usdcSac: "CBIELTK6YBZJU5UP2WWQEUCYKLPU6AUNZ2BQ4WWFEIE3USCIHMXQDAMA",
   maxScanId: 10_000n,
 } as const;
+
+function assertHttpsRpcUrl(raw: string): string {
+  let parsed: URL;
+  try {
+    parsed = new URL(raw);
+  } catch {
+    throw new Error("Invalid STELLAR_RPC_URL");
+  }
+  if (parsed.protocol !== "https:") {
+    throw new Error("STELLAR_RPC_URL must use HTTPS");
+  }
+  return raw;
+}
+
+export function getActiveReconcilePin(
+  env: Readonly<Record<string, string | undefined>> = process.env,
+): ReconcilePin {
+  const rawMode = (
+    env.NOVO_STELLAR_NETWORK ?? env.NEXT_PUBLIC_NOVO_STELLAR_NETWORK
+  )
+    ?.trim()
+    .toLowerCase();
+  const mainnet = rawMode === "mainnet" || rawMode === "public";
+  if (rawMode && rawMode !== "testnet" && !mainnet) {
+    throw new Error("Invalid Stellar network");
+  }
+  const rpcOverride = env.STELLAR_RPC_URL?.trim();
+  const contractOverride = env.NOVO_DIRECT_CONTRACT_ID?.trim();
+  const wasmOverride = env.NOVO_DIRECT_WASM_DIGEST?.trim();
+  const usdcOverride = env.NOVO_USDC_SAC?.trim();
+
+  if (!mainnet) {
+    const contractId = contractOverride || TESTNET_RECONCILE_PIN.contractId;
+    const wasmDigest = wasmOverride || TESTNET_RECONCILE_PIN.wasmDigest;
+    const usdcSac = usdcOverride || TESTNET_RECONCILE_PIN.usdcSac;
+    if (!StrKey.isValidContract(contractId)) {
+      throw new Error("Invalid NOVO_DIRECT_CONTRACT_ID");
+    }
+    if (!HEX64_RE.test(wasmDigest)) {
+      throw new Error("Invalid NOVO_DIRECT_WASM_DIGEST");
+    }
+    if (!StrKey.isValidContract(usdcSac)) {
+      throw new Error("Invalid NOVO_USDC_SAC");
+    }
+    return {
+      network: TESTNET_RECONCILE_PIN.network,
+      rpcUrl: rpcOverride
+        ? assertHttpsRpcUrl(rpcOverride)
+        : "https://soroban-testnet.stellar.org",
+      contractId,
+      wasmDigest,
+      usdcSac,
+      maxScanId: TESTNET_RECONCILE_PIN.maxScanId,
+    };
+  }
+
+  if (!rpcOverride) {
+    throw new Error("Set STELLAR_RPC_URL for Stellar Mainnet");
+  }
+  if (!contractOverride || !StrKey.isValidContract(contractOverride)) {
+    throw new Error("Set a valid NOVO_DIRECT_CONTRACT_ID for Stellar Mainnet");
+  }
+  const wasmDigest = wasmOverride || TESTNET_RECONCILE_PIN.wasmDigest;
+  if (!HEX64_RE.test(wasmDigest)) {
+    throw new Error("Invalid NOVO_DIRECT_WASM_DIGEST");
+  }
+  const usdcSac = usdcOverride || MAINNET_USDC_SAC;
+  if (!StrKey.isValidContract(usdcSac)) {
+    throw new Error("Invalid NOVO_USDC_SAC");
+  }
+  return {
+    network: Networks.PUBLIC,
+    rpcUrl: assertHttpsRpcUrl(rpcOverride),
+    contractId: contractOverride,
+    wasmDigest,
+    usdcSac,
+    maxScanId: TESTNET_RECONCILE_PIN.maxScanId,
+  };
+}
 
 export type ReconcileRpc = Pick<
   rpc.Server,
@@ -194,9 +287,12 @@ export async function reconcileDirectSettlement(
     reconciliation: ReconciliationStore;
     direct: DirectCheckoutStore;
   },
+  pin: Pick<
+    ReconcilePin,
+    "network" | "contractId" | "wasmDigest" | "usdcSac" | "maxScanId"
+  > = getActiveReconcilePin(),
 ): Promise<ReconcileSummary> {
-  const { network, contractId, wasmDigest, usdcSac, maxScanId } =
-    TESTNET_RECONCILE_PIN;
+  const { network, contractId, wasmDigest, usdcSac, maxScanId } = pin;
 
   if ((await server.getNetwork()).passphrase !== network) {
     throw new Error("Wrong network");

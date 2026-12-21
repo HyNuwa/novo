@@ -21,7 +21,22 @@ import {
   xdr,
 } from "@stellar/stellar-sdk";
 
-export const TESTNET_ESCROW_PINS = {
+const MAINNET_USDC_SAC =
+  "CCW67TSZV3SSS2HXMBQ5JFGCKJNXKZM7UQUWUZPUTHXSTZLEO7SJMI75";
+const HEX64_RE = /^[0-9a-f]{64}$/;
+
+export type EscrowPins = {
+  readonly network: string;
+  readonly rpcUrl: string;
+  readonly usdcSac: string;
+  readonly trustlessWorkV2Wasm: string;
+  readonly releaseRouteWasm: string;
+  readonly resolutionRouteWasm: string;
+  readonly feeBps: 30n;
+  readonly novoFeeStroops: 0n;
+};
+
+export const TESTNET_ESCROW_PINS: EscrowPins = {
   network: Networks.TESTNET,
   rpcUrl: "https://soroban-testnet.stellar.org",
   usdcSac: "CBIELTK6YBZJU5UP2WWQEUCYKLPU6AUNZ2BQ4WWFEIE3USCIHMXQDAMA",
@@ -34,6 +49,102 @@ export const TESTNET_ESCROW_PINS = {
   feeBps: 30n,
   novoFeeStroops: 0n,
 } as const;
+
+function resolveEscrowNetworkMode(raw?: string): "testnet" | "mainnet" {
+  const mode = raw?.trim().toLowerCase();
+  if (!mode || mode === "testnet") return "testnet";
+  if (mode === "mainnet" || mode === "public") return "mainnet";
+  throw new ProtectedEscrowError("INVALID_TERMS", "Invalid Stellar network");
+}
+
+function assertEscrowHttpsUrl(raw: string): string {
+  let parsed: URL;
+  try {
+    parsed = new URL(raw);
+  } catch {
+    throw new ProtectedEscrowError("INVALID_TERMS", "Invalid STELLAR_RPC_URL");
+  }
+  if (parsed.protocol !== "https:") {
+    throw new ProtectedEscrowError(
+      "INVALID_TERMS",
+      "STELLAR_RPC_URL must use HTTPS",
+    );
+  }
+  return raw;
+}
+
+export function getActiveEscrowPins(
+  env: Readonly<Record<string, string | undefined>> = process.env,
+): EscrowPins {
+  const mode = resolveEscrowNetworkMode(
+    env.NOVO_STELLAR_NETWORK ?? env.NEXT_PUBLIC_NOVO_STELLAR_NETWORK,
+  );
+  const rpcOverride = env.STELLAR_RPC_URL?.trim();
+  const usdcOverride = env.NOVO_USDC_SAC?.trim();
+  const twWasm =
+    env.NOVO_ESCROW_TW_WASM?.trim() || TESTNET_ESCROW_PINS.trustlessWorkV2Wasm;
+  const releaseWasm =
+    env.NOVO_ESCROW_RELEASE_WASM?.trim() ||
+    TESTNET_ESCROW_PINS.releaseRouteWasm;
+  const resolutionWasm =
+    env.NOVO_ESCROW_RESOLUTION_WASM?.trim() ||
+    TESTNET_ESCROW_PINS.resolutionRouteWasm;
+
+  if (
+    !HEX64_RE.test(twWasm) ||
+    !HEX64_RE.test(releaseWasm) ||
+    !HEX64_RE.test(resolutionWasm)
+  ) {
+    throw new ProtectedEscrowError(
+      "INVALID_TERMS",
+      "Invalid escrow WASM hash override",
+    );
+  }
+
+  if (mode === "testnet") {
+    const usdcSac = usdcOverride || TESTNET_ESCROW_PINS.usdcSac;
+    if (!StrKey.isValidContract(usdcSac)) {
+      throw new ProtectedEscrowError("INVALID_TERMS", "Invalid NOVO_USDC_SAC");
+    }
+    return {
+      ...TESTNET_ESCROW_PINS,
+      rpcUrl: rpcOverride
+        ? assertEscrowHttpsUrl(rpcOverride)
+        : TESTNET_ESCROW_PINS.rpcUrl,
+      usdcSac,
+      trustlessWorkV2Wasm: twWasm,
+      releaseRouteWasm: releaseWasm,
+      resolutionRouteWasm: resolutionWasm,
+    };
+  }
+
+  if (!rpcOverride) {
+    throw new ProtectedEscrowError(
+      "INVALID_TERMS",
+      "Set STELLAR_RPC_URL for Stellar Mainnet",
+    );
+  }
+  const usdcSac = usdcOverride || MAINNET_USDC_SAC;
+  if (!StrKey.isValidContract(usdcSac)) {
+    throw new ProtectedEscrowError("INVALID_TERMS", "Invalid NOVO_USDC_SAC");
+  }
+  return {
+    network: Networks.PUBLIC,
+    rpcUrl: assertEscrowHttpsUrl(rpcOverride),
+    usdcSac,
+    trustlessWorkV2Wasm: twWasm,
+    releaseRouteWasm: releaseWasm,
+    resolutionRouteWasm: resolutionWasm,
+    feeBps: 30n,
+    novoFeeStroops: 0n,
+  };
+}
+
+function escrowNetworkLabel(pins: EscrowPins): string {
+  return pins.network === Networks.PUBLIC
+    ? "Stellar Mainnet"
+    : "Stellar Testnet";
+}
 
 export const LOCK_RISK_DISCLOSURE =
   "Trustless Work V2 freezes roles and route contracts after funding. If 2 or more signers on the 2-of-3 resolver multisig become unavailable, disputed funds cannot be unilaterally withdrawn on-chain.";
@@ -313,7 +424,7 @@ function serializeResolutionBreakdown(b: ProtectedResolutionBreakdown) {
 }
 
 export function createTestnetEscrowRpc(): EscrowRpc {
-  return new rpc.Server(TESTNET_ESCROW_PINS.rpcUrl, { timeout: 15_000 });
+  return new rpc.Server(getActiveEscrowPins().rpcUrl, { timeout: 15_000 });
 }
 
 export async function verifyAgreementContracts(
@@ -324,16 +435,17 @@ export async function verifyAgreementContracts(
   ledger: number;
   escrowScVal: xdr.ScVal;
 }> {
+  const pins = getActiveEscrowPins();
   assertValidContractId(candidate.escrowContractId, "escrow contract");
   assertValidContractId(candidate.releaseRouteId, "release route");
   assertValidContractId(candidate.resolutionRouteId, "resolution route");
   assertValidAddress(candidate.adminAddress, "admin");
   assertValidAddress(candidate.feeAddress, "fee sink");
 
-  if (candidate.asset !== TESTNET_ESCROW_PINS.usdcSac) {
+  if (candidate.asset !== pins.usdcSac) {
     throw new ProtectedEscrowError(
       "PIN_MISMATCH",
-      "Only pinned Circle Testnet USDC is supported",
+      `Only pinned Circle ${escrowNetworkLabel(pins)} USDC is supported`,
     );
   }
   const distinctCore = [
@@ -354,10 +466,10 @@ export async function verifyAgreementContracts(
   }
 
   const net = await server.getNetwork();
-  if (net.passphrase !== TESTNET_ESCROW_PINS.network) {
+  if (net.passphrase !== pins.network) {
     throw new ProtectedEscrowError(
       "PIN_MISMATCH",
-      "Connected RPC is not Stellar Testnet",
+      `Connected RPC is not ${escrowNetworkLabel(pins)}`,
     );
   }
 
@@ -366,19 +478,19 @@ export async function verifyAgreementContracts(
     new Contract(candidate.escrowContractId).getFootprint(),
     new Contract(candidate.releaseRouteId).getFootprint(),
     new Contract(candidate.resolutionRouteId).getFootprint(),
-    new Contract(TESTNET_ESCROW_PINS.usdcSac).getFootprint(),
+    new Contract(pins.usdcSac).getFootprint(),
     escrowDataKeyObj,
   );
 
   const escrowInst = readInstance(res.entries, candidate.escrowContractId);
   const releaseInst = readInstance(res.entries, candidate.releaseRouteId);
   const resolutionInst = readInstance(res.entries, candidate.resolutionRouteId);
-  const usdcInst = readInstance(res.entries, TESTNET_ESCROW_PINS.usdcSac);
+  const usdcInst = readInstance(res.entries, pins.usdcSac);
 
   if (!escrowInst || !releaseInst || !resolutionInst || !usdcInst) {
     throw new ProtectedEscrowError(
       "PIN_MISMATCH",
-      "One or more escrow contract instances were not found on Testnet",
+      `One or more escrow contract instances were not found on ${escrowNetworkLabel(pins)}`,
     );
   }
   if (usdcInst.executable.type !== "contractExecutableStellarAsset") {
@@ -387,21 +499,19 @@ export async function verifyAgreementContracts(
       "Pinned USDC contract is not a Stellar Asset Contract",
     );
   }
-  if (readWasmHash(escrowInst) !== TESTNET_ESCROW_PINS.trustlessWorkV2Wasm) {
+  if (readWasmHash(escrowInst) !== pins.trustlessWorkV2Wasm) {
     throw new ProtectedEscrowError(
       "PIN_MISMATCH",
       "Escrow WASM hash does not match pinned Trustless Work V2",
     );
   }
-  if (readWasmHash(releaseInst) !== TESTNET_ESCROW_PINS.releaseRouteWasm) {
+  if (readWasmHash(releaseInst) !== pins.releaseRouteWasm) {
     throw new ProtectedEscrowError(
       "PIN_MISMATCH",
       "Release route WASM hash does not match pinned build",
     );
   }
-  if (
-    readWasmHash(resolutionInst) !== TESTNET_ESCROW_PINS.resolutionRouteWasm
-  ) {
+  if (readWasmHash(resolutionInst) !== pins.resolutionRouteWasm) {
     throw new ProtectedEscrowError(
       "PIN_MISMATCH",
       "Resolution route WASM hash does not match pinned build",
@@ -792,10 +902,11 @@ export async function prepareEscrowAction(
     }
   }
 
+  const pins = getActiveEscrowPins();
   const account = await server.getAccount(req.actor);
   const tx = new TransactionBuilder(account, {
     fee: "100",
-    networkPassphrase: TESTNET_ESCROW_PINS.network,
+    networkPassphrase: pins.network,
   })
     .addOperation(
       new Contract(targetContract).call(targetFunction, ...callArgs),
@@ -866,9 +977,10 @@ export function verifySignedEscrowEnvelope(
     fnName: string;
   },
 ): string {
+  const pins = getActiveEscrowPins();
   let tx: unknown;
   try {
-    tx = TransactionBuilder.fromXDR(signedXdr, TESTNET_ESCROW_PINS.network);
+    tx = TransactionBuilder.fromXDR(signedXdr, pins.network);
   } catch {
     throw new ProtectedEscrowError(
       "ENVELOPE_MISMATCH",
@@ -929,7 +1041,8 @@ export async function submitEscrowEnvelope(
   | { status: "pending"; txHash: string }
   | { status: "failed"; txHash: string; error: string }
 > {
-  const tx = TransactionBuilder.fromXDR(signedXdr, TESTNET_ESCROW_PINS.network);
+  const pins = getActiveEscrowPins();
+  const tx = TransactionBuilder.fromXDR(signedXdr, pins.network);
   const send = await server.sendTransaction(tx);
   if (send.status === "ERROR" || send.status === "TRY_AGAIN_LATER") {
     return {
@@ -951,7 +1064,7 @@ export async function submitEscrowEnvelope(
       return {
         status: "failed",
         txHash: send.hash,
-        error: "Transaction failed on Testnet",
+        error: `Transaction failed on ${escrowNetworkLabel(pins)}`,
       };
     }
     return { status: "pending", txHash: send.hash };
@@ -964,7 +1077,7 @@ export async function submitEscrowEnvelope(
     return {
       status: "failed",
       txHash: send.hash,
-      error: "Transaction failed on Testnet",
+      error: `Transaction failed on ${escrowNetworkLabel(pins)}`,
     };
   }
   return { status: "pending", txHash: send.hash };
@@ -1002,9 +1115,10 @@ function saltFor(agreementId: string, suffix: string): Buffer {
 }
 
 function deriveContractId(deployer: string, salt: Buffer): string {
+  const pins = getActiveEscrowPins();
   const preimage = xdr.HashIdPreimage.envelopeTypeContractId(
     new xdr.HashIdPreimageContractId({
-      networkId: hash(Buffer.from(TESTNET_ESCROW_PINS.network)),
+      networkId: hash(Buffer.from(pins.network)),
       contractIdPreimage: xdr.ContractIdPreimage.contractIdPreimageFromAddress(
         new xdr.ContractIdPreimageFromAddress({
           address: new Address(deployer).toScAddress(),
@@ -1200,7 +1314,7 @@ function buildEscrowPropertiesScVal(input: {
       val: xdr.ScVal.scvMap([
         new xdr.ScMapEntry({
           key: nativeToScVal("address", { type: "symbol" }),
-          val: new Address(TESTNET_ESCROW_PINS.usdcSac).toScVal(),
+          val: new Address(getActiveEscrowPins().usdcSac).toScVal(),
         }),
       ]),
     }),
@@ -1210,13 +1324,14 @@ function buildEscrowPropertiesScVal(input: {
 function pinnedWasmForDeployStep(
   step: Exclude<EscrowDeployStep, "initialize_escrow">,
 ): string {
+  const pins = getActiveEscrowPins();
   switch (step) {
     case "deploy_escrow":
-      return TESTNET_ESCROW_PINS.trustlessWorkV2Wasm;
+      return pins.trustlessWorkV2Wasm;
     case "deploy_release":
-      return TESTNET_ESCROW_PINS.releaseRouteWasm;
+      return pins.releaseRouteWasm;
     case "deploy_resolution":
-      return TESTNET_ESCROW_PINS.resolutionRouteWasm;
+      return pins.resolutionRouteWasm;
   }
 }
 
@@ -1231,8 +1346,9 @@ export async function inspectDeployProgress(
       "Agreement creator missing",
     );
   }
+  const pins = getActiveEscrowPins();
   const { passphrase } = await server.getNetwork();
-  if (passphrase !== TESTNET_ESCROW_PINS.network) {
+  if (passphrase !== pins.network) {
     throw new ProtectedEscrowError("PIN_MISMATCH", "Wrong Stellar network");
   }
   const derived = deriveEscrowDeploymentIds(
@@ -1267,14 +1383,13 @@ export async function inspectDeployProgress(
     steps: {
       deploy_escrow:
         Boolean(escrowInst) &&
-        readWasmHash(escrowInst!) === TESTNET_ESCROW_PINS.trustlessWorkV2Wasm,
+        readWasmHash(escrowInst!) === pins.trustlessWorkV2Wasm,
       deploy_release:
         Boolean(releaseInst) &&
-        readWasmHash(releaseInst!) === TESTNET_ESCROW_PINS.releaseRouteWasm,
+        readWasmHash(releaseInst!) === pins.releaseRouteWasm,
       deploy_resolution:
         Boolean(resolutionInst) &&
-        readWasmHash(resolutionInst!) ===
-          TESTNET_ESCROW_PINS.resolutionRouteWasm,
+        readWasmHash(resolutionInst!) === pins.resolutionRouteWasm,
       initialize_escrow: initialized,
     },
   };
@@ -1311,11 +1426,12 @@ export async function prepareEscrowDeployStep(
       "Trustless Work fee address must be a valid Stellar public key (G…)",
     );
   }
+  const pins = getActiveEscrowPins();
   const forbidden = new Set<string>([
     agreement.creatorAddress,
     agreement.clientAddress,
     agreement.resolverAddress,
-    TESTNET_ESCROW_PINS.usdcSac,
+    pins.usdcSac,
   ]);
   for (const ms of agreement.milestones) {
     for (const r of ms.recipients ?? []) {
@@ -1329,7 +1445,7 @@ export async function prepareEscrowDeployStep(
     );
   }
   const { passphrase } = await server.getNetwork();
-  if (passphrase !== TESTNET_ESCROW_PINS.network) {
+  if (passphrase !== pins.network) {
     throw new ProtectedEscrowError("PIN_MISMATCH", "Wrong Stellar network");
   }
 
@@ -1337,10 +1453,7 @@ export async function prepareEscrowDeployStep(
   let op: xdr.Operation;
   switch (input.step) {
     case "deploy_escrow": {
-      const wasmBytes = Buffer.from(
-        TESTNET_ESCROW_PINS.trustlessWorkV2Wasm,
-        "hex",
-      );
+      const wasmBytes = Buffer.from(pins.trustlessWorkV2Wasm, "hex");
       op = Operation.createCustomContract({
         address: new Address(input.actor),
         wasmHash: wasmBytes,
@@ -1355,11 +1468,11 @@ export async function prepareEscrowDeployStep(
     case "deploy_release": {
       op = Operation.createCustomContract({
         address: new Address(input.actor),
-        wasmHash: Buffer.from(TESTNET_ESCROW_PINS.releaseRouteWasm, "hex"),
+        wasmHash: Buffer.from(pins.releaseRouteWasm, "hex"),
         salt: derived.salts.release,
         constructorArgs: [
           new Address(derived.escrowContractId).toScVal(),
-          new Address(TESTNET_ESCROW_PINS.usdcSac).toScVal(),
+          new Address(pins.usdcSac).toScVal(),
           new Address(feeAddress).toScVal(),
           new Address(agreement.clientAddress).toScVal(),
           makeDeploySplitsScVal(agreement.milestones),
@@ -1370,11 +1483,11 @@ export async function prepareEscrowDeployStep(
     case "deploy_resolution": {
       op = Operation.createCustomContract({
         address: new Address(input.actor),
-        wasmHash: Buffer.from(TESTNET_ESCROW_PINS.resolutionRouteWasm, "hex"),
+        wasmHash: Buffer.from(pins.resolutionRouteWasm, "hex"),
         salt: derived.salts.resolution,
         constructorArgs: [
           new Address(derived.escrowContractId).toScVal(),
-          new Address(TESTNET_ESCROW_PINS.usdcSac).toScVal(),
+          new Address(pins.usdcSac).toScVal(),
           new Address(feeAddress).toScVal(),
           new Address(agreement.clientAddress).toScVal(),
           new Address(agreement.resolverAddress).toScVal(),
@@ -1406,7 +1519,7 @@ export async function prepareEscrowDeployStep(
   const account = await server.getAccount(input.actor);
   const tx = new TransactionBuilder(account, {
     fee: "100",
-    networkPassphrase: TESTNET_ESCROW_PINS.network,
+    networkPassphrase: pins.network,
   })
     .addOperation(op)
     .setTimeout(300)
@@ -1435,9 +1548,10 @@ export function verifySignedDeployEnvelope(
   signedXdr: string,
   expected: { actor: string; step: EscrowDeployStep; agreementId: string },
 ): string {
+  const pins = getActiveEscrowPins();
   let tx: Transaction;
   try {
-    tx = new Transaction(signedXdr, TESTNET_ESCROW_PINS.network);
+    tx = new Transaction(signedXdr, pins.network);
   } catch {
     throw new ProtectedEscrowError(
       "ENVELOPE_MISMATCH",

@@ -17,8 +17,23 @@ import {
   scValToNative,
   xdr,
 } from "@stellar/stellar-sdk";
+import { MAINNET_USDC_SAC, parseNetworkMode } from "./network-config";
 
-export const TESTNET_DIRECT_PIN = {
+const HEX64_RE = /^[0-9a-f]{64}$/;
+
+export type DirectPin = {
+  readonly network: string;
+  readonly rpcUrl: string;
+  readonly contractId: string;
+  readonly wasmDigest: string;
+  readonly usdcSac: string;
+  readonly assetSymbol: "USDC";
+  readonly assetDecimals: 7;
+  readonly interfaceVersion: 1;
+  readonly novoFeeStroops: 0n;
+};
+
+export const TESTNET_DIRECT_PIN: DirectPin = {
   network: Networks.TESTNET,
   rpcUrl: "https://soroban-testnet.stellar.org",
   contractId: "CBJ33LM3DCYJHM5ECKZWGTQTLNSPTSNOLE63W2JGFQUCCYI7L5PRK4BV",
@@ -30,6 +45,105 @@ export const TESTNET_DIRECT_PIN = {
   interfaceVersion: 1,
   novoFeeStroops: 0n,
 } as const;
+
+function assertHttpsRpcUrl(raw: string): string {
+  let parsed: URL;
+  try {
+    parsed = new URL(raw);
+  } catch {
+    throw new SettlementError("INVALID_TERMS", "Invalid STELLAR_RPC_URL");
+  }
+  if (parsed.protocol !== "https:") {
+    throw new SettlementError(
+      "INVALID_TERMS",
+      "STELLAR_RPC_URL must use HTTPS",
+    );
+  }
+  return raw;
+}
+
+export function getActiveDirectPin(
+  env: Readonly<Record<string, string | undefined>> = process.env,
+): DirectPin {
+  const mode = parseNetworkMode(
+    env.NOVO_STELLAR_NETWORK ?? env.NEXT_PUBLIC_NOVO_STELLAR_NETWORK,
+  );
+  const rpcOverride = env.STELLAR_RPC_URL?.trim();
+  const contractOverride = env.NOVO_DIRECT_CONTRACT_ID?.trim();
+  const wasmOverride = env.NOVO_DIRECT_WASM_DIGEST?.trim();
+  const usdcOverride = env.NOVO_USDC_SAC?.trim();
+
+  if (mode === "testnet") {
+    const contractId = contractOverride || TESTNET_DIRECT_PIN.contractId;
+    const wasmDigest = wasmOverride || TESTNET_DIRECT_PIN.wasmDigest;
+    const usdcSac = usdcOverride || TESTNET_DIRECT_PIN.usdcSac;
+    if (!StrKey.isValidContract(contractId)) {
+      throw new SettlementError(
+        "INVALID_TERMS",
+        "Invalid NOVO_DIRECT_CONTRACT_ID",
+      );
+    }
+    if (!HEX64_RE.test(wasmDigest)) {
+      throw new SettlementError(
+        "INVALID_TERMS",
+        "Invalid NOVO_DIRECT_WASM_DIGEST",
+      );
+    }
+    if (!StrKey.isValidContract(usdcSac)) {
+      throw new SettlementError("INVALID_TERMS", "Invalid NOVO_USDC_SAC");
+    }
+    return {
+      ...TESTNET_DIRECT_PIN,
+      rpcUrl: rpcOverride
+        ? assertHttpsRpcUrl(rpcOverride)
+        : TESTNET_DIRECT_PIN.rpcUrl,
+      contractId,
+      wasmDigest,
+      usdcSac,
+    };
+  }
+
+  if (!rpcOverride) {
+    throw new SettlementError(
+      "INVALID_TERMS",
+      "Set STELLAR_RPC_URL for Stellar Mainnet",
+    );
+  }
+  if (!contractOverride || !StrKey.isValidContract(contractOverride)) {
+    throw new SettlementError(
+      "INVALID_TERMS",
+      "Set a valid NOVO_DIRECT_CONTRACT_ID for Stellar Mainnet",
+    );
+  }
+  const wasmDigest = wasmOverride || TESTNET_DIRECT_PIN.wasmDigest;
+  if (!HEX64_RE.test(wasmDigest)) {
+    throw new SettlementError(
+      "INVALID_TERMS",
+      "Invalid NOVO_DIRECT_WASM_DIGEST",
+    );
+  }
+  const usdcSac = usdcOverride || MAINNET_USDC_SAC;
+  if (!StrKey.isValidContract(usdcSac)) {
+    throw new SettlementError("INVALID_TERMS", "Invalid NOVO_USDC_SAC");
+  }
+  return {
+    network: Networks.PUBLIC,
+    rpcUrl: assertHttpsRpcUrl(rpcOverride),
+    contractId: contractOverride,
+    wasmDigest,
+    usdcSac,
+    assetSymbol: "USDC",
+    assetDecimals: 7,
+    interfaceVersion: 1,
+    novoFeeStroops: 0n,
+  };
+}
+
+function networkLabel(pin: DirectPin): string {
+  return pin.network === Networks.PUBLIC
+    ? "Stellar Mainnet"
+    : "Stellar Testnet";
+}
 
 const STROOPS_PER_USDC = 10_000_000n;
 const USDC_PATTERN = /^\d+(?:\.\d{1,7})?$/;
@@ -161,7 +275,7 @@ export type TransactionOutcome =
   | { status: "failed"; txHash: string; reason: string };
 
 export function createTestnetRpc(): rpc.Server {
-  return new rpc.Server(TESTNET_DIRECT_PIN.rpcUrl, { timeout: 15_000 });
+  return new rpc.Server(getActiveDirectPin().rpcUrl, { timeout: 15_000 });
 }
 
 function bytesToHex(bytes: Uint8Array): string {
@@ -232,6 +346,7 @@ function readInstancePin(
   entries: rpc.Api.LedgerEntryResult[],
   contractKeyXdr: string,
   usdcKeyXdr: string,
+  pin: DirectPin,
 ): { verified: boolean; reason?: string } {
   const byKey = new Map(
     entries.map((entry) => [entry.key.toXDR("base64"), entry]),
@@ -246,7 +361,7 @@ function readInstancePin(
   const exe = contractInstance?.executable;
   if (
     exe?.type !== "contractExecutableWasm" ||
-    bytesToHex(exe.wasmHash.value) !== TESTNET_DIRECT_PIN.wasmDigest
+    bytesToHex(exe.wasmHash.value) !== pin.wasmDigest
   ) {
     return { verified: false, reason: "Settlement contract code mismatch" };
   }
@@ -256,17 +371,15 @@ function readInstancePin(
       scValToNative(pair.val),
     ]),
   );
-  if (storage.get("Asset") !== TESTNET_DIRECT_PIN.usdcSac) {
+  if (storage.get("Asset") !== pin.usdcSac) {
     return { verified: false, reason: "Settlement asset pin mismatch" };
   }
   return { verified: true };
 }
 
-function coreKeys() {
-  const contractKey = new Contract(
-    TESTNET_DIRECT_PIN.contractId,
-  ).getFootprint();
-  const usdcKey = new Contract(TESTNET_DIRECT_PIN.usdcSac).getFootprint();
+function coreKeys(pin: DirectPin) {
+  const contractKey = new Contract(pin.contractId).getFootprint();
+  const usdcKey = new Contract(pin.usdcSac).getFootprint();
   return {
     contractKey,
     usdcKey,
@@ -275,12 +388,10 @@ function coreKeys() {
   };
 }
 
-function linkKey(linkId: bigint): xdr.LedgerKey {
+function linkKey(linkId: bigint, pin: DirectPin): xdr.LedgerKey {
   return xdr.LedgerKey.contractData(
     new xdr.LedgerKeyContractData({
-      contract: new Contract(TESTNET_DIRECT_PIN.contractId)
-        .address()
-        .toScAddress(),
+      contract: new Contract(pin.contractId).address().toScAddress(),
       key: nativeToScVal(linkId, { type: "u64" }),
       durability: xdr.ContractDataDurability.persistent,
     }),
@@ -335,20 +446,21 @@ function mapContractError(errorText: string): SettlementError {
 export async function verifyDeploymentPin(
   server: SettlementRpc,
 ): Promise<{ ledger: number; ledgerTime: bigint }> {
+  const pin = getActiveDirectPin();
   const network = await server.getNetwork();
-  if (network.passphrase !== TESTNET_DIRECT_PIN.network) {
+  if (network.passphrase !== pin.network) {
     throw new SettlementError(
       "DEPLOYMENT_MISMATCH",
-      "Connected RPC is not Stellar Testnet",
+      `Connected RPC is not ${networkLabel(pin)}`,
     );
   }
-  const { contractKey, usdcKey, contractKeyXdr, usdcKeyXdr } = coreKeys();
+  const { contractKey, usdcKey, contractKeyXdr, usdcKeyXdr } = coreKeys(pin);
   const res = await server.getLedgerEntries(contractKey, usdcKey);
-  const pin = readInstancePin(res.entries, contractKeyXdr, usdcKeyXdr);
-  if (!pin.verified) {
+  const check = readInstancePin(res.entries, contractKeyXdr, usdcKeyXdr, pin);
+  if (!check.verified) {
     throw new SettlementError(
       "DEPLOYMENT_MISMATCH",
-      pin.reason ?? "Deployment pin mismatch",
+      check.reason ?? "Deployment pin mismatch",
     );
   }
   const ledgerTime = await readLedgerTime(server, res.latestLedger);
@@ -474,12 +586,13 @@ function decodeLinkEntry(
     }
   }
 
+  const pin = getActiveDirectPin();
   const view: DirectLinkView = {
     linkId,
-    network: TESTNET_DIRECT_PIN.network,
-    contractId: TESTNET_DIRECT_PIN.contractId,
+    network: pin.network,
+    contractId: pin.contractId,
     asset,
-    assetSymbol: TESTNET_DIRECT_PIN.assetSymbol,
+    assetSymbol: pin.assetSymbol,
     creator,
     base,
     expiresAt,
@@ -503,18 +616,19 @@ export async function readDirectLink(
   if (linkId <= 0n) {
     throw new SettlementError("INVALID_TERMS", "Invalid link ID");
   }
+  const pin = getActiveDirectPin();
   const network = await server.getNetwork();
-  if (network.passphrase !== TESTNET_DIRECT_PIN.network) {
+  if (network.passphrase !== pin.network) {
     throw new SettlementError(
       "DEPLOYMENT_MISMATCH",
-      "Connected RPC is not Stellar Testnet",
+      `Connected RPC is not ${networkLabel(pin)}`,
     );
   }
-  const { contractKey, usdcKey, contractKeyXdr, usdcKeyXdr } = coreKeys();
-  const entryKey = linkKey(linkId);
+  const { contractKey, usdcKey, contractKeyXdr, usdcKeyXdr } = coreKeys(pin);
+  const entryKey = linkKey(linkId, pin);
   const entryKeyXdr = entryKey.toXDR("base64");
   const res = await server.getLedgerEntries(contractKey, usdcKey, entryKey);
-  const pin = readInstancePin(res.entries, contractKeyXdr, usdcKeyXdr);
+  const check = readInstancePin(res.entries, contractKeyXdr, usdcKeyXdr, pin);
   const linkEntry = res.entries.find(
     (entry) => entry.key.toXDR("base64") === entryKeyXdr,
   );
@@ -528,7 +642,7 @@ export async function readDirectLink(
     linkId,
     res.latestLedger,
     ledgerTime,
-    pin.verified,
+    check.verified,
   );
 }
 
@@ -577,11 +691,12 @@ export async function preparePay(
       link.recipients.map((r) => ({ address: r.address, bps: BigInt(r.bps) })),
     );
 
+  const pin = getActiveDirectPin();
   const account = await server.getAccount(input.payer);
-  const contract = new Contract(TESTNET_DIRECT_PIN.contractId);
+  const contract = new Contract(pin.contractId);
   const tx = new TransactionBuilder(account, {
     fee: "100",
-    networkPassphrase: TESTNET_DIRECT_PIN.network,
+    networkPassphrase: pin.network,
   })
     .addOperation(
       contract.call(
@@ -605,7 +720,7 @@ export async function preparePay(
     networkFeeStroops: BigInt(assembled.fee),
     authorizedPrice: input.authorizedPrice,
     credits,
-    novoFeeStroops: TESTNET_DIRECT_PIN.novoFeeStroops,
+    novoFeeStroops: pin.novoFeeStroops,
   };
 }
 
@@ -665,11 +780,12 @@ export async function preparePublish(
     ),
   );
 
+  const pin = getActiveDirectPin();
   // Soroban struct maps require keys in lexicographical order.
   const termsScVal = xdr.ScVal.scvMap([
     new xdr.ScMapEntry({
       key: nativeToScVal("asset", { type: "symbol" }),
-      val: new Address(TESTNET_DIRECT_PIN.usdcSac).toScVal(),
+      val: new Address(pin.usdcSac).toScVal(),
     }),
     new xdr.ScMapEntry({
       key: nativeToScVal("base", { type: "symbol" }),
@@ -694,10 +810,10 @@ export async function preparePublish(
   ]);
 
   const account = await server.getAccount(input.creator);
-  const contract = new Contract(TESTNET_DIRECT_PIN.contractId);
+  const contract = new Contract(pin.contractId);
   const tx = new TransactionBuilder(account, {
     fee: "100",
-    networkPassphrase: TESTNET_DIRECT_PIN.network,
+    networkPassphrase: pin.network,
   })
     .addOperation(contract.call("publish", termsScVal))
     .setTimeout(300)
@@ -717,7 +833,7 @@ export async function preparePublish(
     txHash: bytesToHex(assembled.hash()),
     predictedLinkId,
     networkFeeStroops: BigInt(assembled.fee),
-    novoFeeStroops: TESTNET_DIRECT_PIN.novoFeeStroops,
+    novoFeeStroops: pin.novoFeeStroops,
   };
 }
 
@@ -741,11 +857,12 @@ export async function prepareCancel(
     );
   }
 
+  const pin = getActiveDirectPin();
   const account = await server.getAccount(input.creator);
-  const contract = new Contract(TESTNET_DIRECT_PIN.contractId);
+  const contract = new Contract(pin.contractId);
   const tx = new TransactionBuilder(account, {
     fee: "100",
-    networkPassphrase: TESTNET_DIRECT_PIN.network,
+    networkPassphrase: pin.network,
   })
     .addOperation(
       contract.call("cancel", nativeToScVal(input.linkId, { type: "u64" })),
@@ -762,7 +879,7 @@ export async function prepareCancel(
     xdr: assembled.toXDR(),
     txHash: bytesToHex(assembled.hash()),
     networkFeeStroops: BigInt(assembled.fee),
-    novoFeeStroops: TESTNET_DIRECT_PIN.novoFeeStroops,
+    novoFeeStroops: pin.novoFeeStroops,
   };
 }
 
@@ -770,9 +887,10 @@ export function verifySignedPayEnvelope(
   signedXdr: string,
   expected: { linkId: bigint; payer: string; authorizedPrice: bigint },
 ): string {
+  const pin = getActiveDirectPin();
   let tx: unknown;
   try {
-    tx = TransactionBuilder.fromXDR(signedXdr, TESTNET_DIRECT_PIN.network);
+    tx = TransactionBuilder.fromXDR(signedXdr, pin.network);
   } catch {
     throw new SettlementError("INVALID_TERMS", "Invalid transaction envelope");
   }
@@ -803,7 +921,7 @@ export function verifySignedPayEnvelope(
   const targetContract = Address.fromScAddress(
     invoke.contractAddress,
   ).toString();
-  if (targetContract !== TESTNET_DIRECT_PIN.contractId) {
+  if (targetContract !== pin.contractId) {
     throw new SettlementError("INVALID_TERMS", "Unexpected contract address");
   }
   if (decodeXdrString(invoke.functionName) !== "pay") {
@@ -830,9 +948,10 @@ export function verifySignedPublishEnvelope(
   signedXdr: string,
   expectedCreator: string,
 ): string {
+  const pin = getActiveDirectPin();
   let tx: unknown;
   try {
-    tx = TransactionBuilder.fromXDR(signedXdr, TESTNET_DIRECT_PIN.network);
+    tx = TransactionBuilder.fromXDR(signedXdr, pin.network);
   } catch {
     throw new SettlementError("INVALID_TERMS", "Invalid transaction envelope");
   }
@@ -863,7 +982,7 @@ export function verifySignedPublishEnvelope(
   const targetContract = Address.fromScAddress(
     invoke.contractAddress,
   ).toString();
-  if (targetContract !== TESTNET_DIRECT_PIN.contractId) {
+  if (targetContract !== pin.contractId) {
     throw new SettlementError("INVALID_TERMS", "Unexpected contract address");
   }
   if (decodeXdrString(invoke.functionName) !== "publish") {
@@ -879,9 +998,10 @@ export function verifySignedCancelEnvelope(
   signedXdr: string,
   expected: { linkId: bigint; creator: string },
 ): string {
+  const pin = getActiveDirectPin();
   let tx: unknown;
   try {
-    tx = TransactionBuilder.fromXDR(signedXdr, TESTNET_DIRECT_PIN.network);
+    tx = TransactionBuilder.fromXDR(signedXdr, pin.network);
   } catch {
     throw new SettlementError("INVALID_TERMS", "Invalid transaction envelope");
   }
@@ -912,7 +1032,7 @@ export function verifySignedCancelEnvelope(
   const targetContract = Address.fromScAddress(
     invoke.contractAddress,
   ).toString();
-  if (targetContract !== TESTNET_DIRECT_PIN.contractId) {
+  if (targetContract !== pin.contractId) {
     throw new SettlementError("INVALID_TERMS", "Unexpected contract address");
   }
   if (decodeXdrString(invoke.functionName) !== "cancel") {
@@ -960,7 +1080,8 @@ export async function submitTransaction(
   server: SettlementRpc,
   signedXdr: string,
 ): Promise<TransactionOutcome> {
-  const tx = TransactionBuilder.fromXDR(signedXdr, TESTNET_DIRECT_PIN.network);
+  const pin = getActiveDirectPin();
+  const tx = TransactionBuilder.fromXDR(signedXdr, pin.network);
   if (!(tx instanceof Transaction)) {
     throw new SettlementError("INVALID_TERMS", "Expected a direct transaction");
   }
@@ -974,7 +1095,7 @@ export async function submitTransaction(
     return {
       status: "failed",
       txHash,
-      reason: "Transaction rejected by Testnet",
+      reason: `Transaction rejected by ${networkLabel(pin)}`,
     };
   }
   if (response.status === "TRY_AGAIN_LATER") {

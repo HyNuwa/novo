@@ -1,18 +1,12 @@
 import {
   Contract,
-  Networks,
   nativeToScVal,
   rpc,
   scValToNative,
   xdr,
 } from "@stellar/stellar-sdk";
+import { getActiveReconcilePin } from "./reconcile.ts";
 
-const contract = new Contract(
-  "CBJ33LM3DCYJHM5ECKZWGTQTLNSPTSNOLE63W2JGFQUCCYI7L5PRK4BV",
-);
-const asset = "CBIELTK6YBZJU5UP2WWQEUCYKLPU6AUNZ2BQ4WWFEIE3USCIHMXQDAMA";
-const digest =
-  "eb3e79d43e816ed9332e65e084d5d364f79e0930d26c860387700580d36abc96";
 export type Report = {
   ledger: number;
   lastId: number;
@@ -29,14 +23,16 @@ function instanceOf(value?: xdr.LedgerEntryData) {
 }
 
 export async function inspectRetention(
-  server: Pick<rpc.Server, "getNetwork" | "getLedgerEntries"> = new rpc.Server(
-    "https://soroban-testnet.stellar.org",
-    { timeout: 15000 },
-  ),
+  server?: Pick<rpc.Server, "getNetwork" | "getLedgerEntries">,
   // Link 1 is already confirmed. Never shrink the retained set on a reset.
   retained = 1,
 ): Promise<Report> {
-  if ((await server.getNetwork()).passphrase !== Networks.TESTNET)
+  const pin = getActiveReconcilePin(process.env);
+  const rpcServer = server ?? new rpc.Server(pin.rpcUrl, { timeout: 15000 });
+  const contract = new Contract(pin.contractId);
+  const asset = pin.usdcSac;
+  const digest = pin.wasmDigest;
+  if ((await rpcServer.getNetwork()).passphrase !== pin.network)
     throw Error("Wrong network");
   const report: Report = {
     ledger: 0,
@@ -46,7 +42,7 @@ export async function inspectRetention(
   };
   let minimum = 0;
   async function batch(keys: Record<string, xdr.LedgerKey>) {
-    const { entries, latestLedger } = await server.getLedgerEntries(
+    const { entries, latestLedger } = await rpcServer.getLedgerEntries(
       ...Object.values(keys),
     );
     if (!Number.isSafeInteger(latestLedger) || latestLedger <= 0)

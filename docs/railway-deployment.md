@@ -36,26 +36,37 @@ Store `SECRET` only in `NOVO_AUTH_SECRET` on the `web` service. Store `PUBLIC` i
 
 ### `web` service
 
-| Variable                          | Value / Notes                                                                                                                                              |
-| --------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `DATABASE_URL`                    | `${{Postgres.DATABASE_URL}}` (private Railway network).                                                                                                    |
-| `NOVO_DB_SCHEMA`                  | `public` (default). Use a dedicated lowercase schema only if isolating environments.                                                                       |
-| `NOVO_DB_SSL`                     | Leave unset for `*.railway.internal`. Set `require` if connecting over a public TLS URL.                                                                   |
-| `NOVO_ORIGIN`                     | Exact public HTTPS origin with no trailing slash (e.g. `https://<service>.up.railway.app`). Required for `__Host-novo-session` cookies.                    |
-| `NOVO_AUTH_SECRET`                | Disposable `S...` seed from Step 1 (server-only).                                                                                                          |
-| `NEXT_PUBLIC_NOVO_AUTH_SIGNER`    | Matching `G...` public key from Step 1. Baked into the client bundle during `Dockerfile.web` build — trigger a rebuild whenever it changes.                |
-| `NOVO_PROTECTED_CHECKOUT_ENABLED` | `true` to enable protected escrow routes after verifying migrations `001`–`005`, or `false` to keep direct-only mode.                                      |
-| `NOVO_TESTNET_ESCROW_FEE_ADDRESS` | Optional `G...` fee sink pre-filled in the guided Testnet deploy wizard. Must hold Circle Testnet USDC trustline and stay distinct from agreement parties. |
+| Variable                                                                           | Value / Notes                                                                                                                                                                             |
+| ---------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `DATABASE_URL`                                                                     | `${{Postgres.DATABASE_URL}}` (private Railway network).                                                                                                                                   |
+| `NOVO_DB_SCHEMA`                                                                   | `public` (default). Use a dedicated lowercase schema only if isolating environments.                                                                                                      |
+| `NOVO_DB_SSL`                                                                      | Leave unset for `*.railway.internal`. Set `require` if connecting over a public TLS URL.                                                                                                  |
+| `NOVO_STELLAR_NETWORK`                                                             | `testnet` (default) or `mainnet`.                                                                                                                                                         |
+| `NEXT_PUBLIC_NOVO_STELLAR_NETWORK`                                                 | Must match `NOVO_STELLAR_NETWORK`. Baked into the client bundle during `Dockerfile.web` build — trigger a rebuild whenever it changes.                                                    |
+| `STELLAR_RPC_URL`                                                                  | HTTPS Stellar RPC URL (required for `mainnet`, e.g. QuickNode).                                                                                                                           |
+| `NOVO_DIRECT_CONTRACT_ID`                                                          | Deployed `novo_settlement` contract ID `C…` (required for `mainnet`).                                                                                                                     |
+| `NOVO_USDC_SAC`                                                                    | Optional override. Defaults to Circle USDC SAC (`CCW67TSZV3SSS2HXMBQ5JFGCKJNXKZM7UQUWUZPUTHXSTZLEO7SJMI75` on `mainnet`).                                                                 |
+| `NOVO_DIRECT_WASM_DIGEST`                                                          | Optional 64-hex WASM SHA-256 override when deploying a rebuilt `novo_settlement.wasm`.                                                                                                    |
+| `NOVO_ORIGIN`                                                                      | Exact public HTTPS origin with no trailing slash (e.g. `https://<service>.up.railway.app`). Required for `__Host-novo-session` cookies.                                                   |
+| `NOVO_AUTH_SECRET`                                                                 | Dedicated `S...` seed from Step 1 (server-only).                                                                                                                                          |
+| `NEXT_PUBLIC_NOVO_AUTH_SIGNER`                                                     | Matching `G...` public key from Step 1. Baked into the client bundle during `Dockerfile.web` build — trigger a rebuild whenever it changes.                                               |
+| `NOVO_PROTECTED_CHECKOUT_ENABLED`                                                  | `true` to enable protected escrow routes after verifying migrations `001`–`005`, or `false` to keep direct-only mode.                                                                     |
+| `NOVO_ESCROW_FEE_ADDRESS`                                                          | Optional `G...` fee sink pre-filled in the guided deploy wizard (legacy alias `NOVO_TESTNET_ESCROW_FEE_ADDRESS` still read). Must hold USDC trustline and stay distinct from all parties. |
+| `NOVO_ESCROW_TW_WASM` / `NOVO_ESCROW_RELEASE_WASM` / `NOVO_ESCROW_RESOLUTION_WASM` | Optional 64-hex WASM hash overrides for Mainnet escrow deployments.                                                                                                                       |
 
 ### `worker` service
 
-| Variable                          | Value / Notes                                                                                                      |
-| --------------------------------- | ------------------------------------------------------------------------------------------------------------------ |
-| `DATABASE_URL`                    | `${{Postgres.DATABASE_URL}}`.                                                                                      |
-| `NOVO_DB_SCHEMA`                  | Must match `web` (`public` by default).                                                                            |
-| `NOVO_DB_SSL`                     | Leave unset for `*.railway.internal`, or `require` for public TLS URLs.                                            |
-| `NOVO_PROTECTED_CHECKOUT_ENABLED` | Match `web`. When `true`, each pass also reconciles bound open escrow agreements and recovers unfinished attempts. |
-| `NOVO_RECONCILE_INTERVAL_SECONDS` | Optional integer `15`–`3600` (default `60`).                                                                       |
+| Variable                                    | Value / Notes                                                                                                      |
+| ------------------------------------------- | ------------------------------------------------------------------------------------------------------------------ |
+| `DATABASE_URL`                              | `${{Postgres.DATABASE_URL}}`.                                                                                      |
+| `NOVO_DB_SCHEMA`                            | Must match `web` (`public` by default).                                                                            |
+| `NOVO_DB_SSL`                               | Leave unset for `*.railway.internal`, or `require` for public TLS URLs.                                            |
+| `NOVO_STELLAR_NETWORK`                      | Match `web` (`testnet` or `mainnet`).                                                                              |
+| `STELLAR_RPC_URL`                           | Match `web` (required on `mainnet`).                                                                               |
+| `NOVO_DIRECT_CONTRACT_ID`                   | Match `web` (required on `mainnet`).                                                                               |
+| `NOVO_USDC_SAC` / `NOVO_DIRECT_WASM_DIGEST` | Match `web` if overridden.                                                                                         |
+| `NOVO_PROTECTED_CHECKOUT_ENABLED`           | Match `web`. When `true`, each pass also reconciles bound open escrow agreements and recovers unfinished attempts. |
+| `NOVO_RECONCILE_INTERVAL_SECONDS`           | Optional integer `15`–`3600` (default `60`).                                                                       |
 
 > Keep `NOVO_AUTH_SECRET` out of `worker`, and never put secrets in `NEXT_PUBLIC_*` variables.
 

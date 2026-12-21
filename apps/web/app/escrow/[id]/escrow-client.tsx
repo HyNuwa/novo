@@ -4,6 +4,7 @@ import Image from "next/image";
 import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
 import logoNight from "../../../design/novo-night.svg";
+import { getExplorerTxUrl } from "../../../lib/network-config";
 import {
   CONTRACT_ID_RE,
   STELLAR_ACCOUNT_RE,
@@ -2361,7 +2362,7 @@ export function EscrowClient({ agreementId }: { agreementId: string }) {
                             <a
                               className="nv-button"
                               data-kind="outline"
-                              href={`https://stellar.expert/explorer/testnet/tx/${ms.settledTxHash}`}
+                              href={getExplorerTxUrl(ms.settledTxHash)}
                               target="_blank"
                               rel="noopener noreferrer"
                             >
