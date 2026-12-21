@@ -4,7 +4,11 @@
 
 [Live demo](https://novoweb-production-6a96a63f.up.railway.app) · [Run locally](#run-the-demo) · [See the screens](#payment-flows) · [How Stellar fits in](#how-stellar-fits-in) · [Testnet evidence](docs/testnet-evidence.md)
 
-![Novo showing a 500 USDC Brand Sprint quote, a 450 USDC early price and a 70/30 team split](docs/screenshots/home.png)
+[![Watch the Novo demo: a 500 USDC quote, a 450 USDC early price and a 70/30 team split](docs/screenshots/home.png)](https://raw.githubusercontent.com/HyNuwa/novo/master/docs/videos/Novo-Stellar-Testnet.mp4)
+
+**[▶ Watch the 75-second demo](https://raw.githubusercontent.com/HyNuwa/novo/master/docs/videos/Novo-Stellar-Testnet.mp4)** · Spanish audio and captions · 1080p MP4 (15 MB)
+
+Follow a payment from the initial quote to the team split, then see how milestone escrow works and verify a separate release on Stellar Testnet.
 
 > **Testnet pilot only.** The screenshots show the interactive demo with sample data. It does not publish links, connect a wallet or transfer funds.
 
