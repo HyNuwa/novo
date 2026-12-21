@@ -4,15 +4,19 @@
 
 [Live demo](https://novoweb-production-6a96a63f.up.railway.app) · [Run locally](#run-the-demo) · [See the screens](#payment-flows) · [How Stellar fits in](#how-stellar-fits-in) · [Testnet evidence](docs/testnet-evidence.md)
 
-[![Watch the Novo demo: a 500 USDC quote, a 450 USDC early price and a 70/30 team split](docs/screenshots/home.png)](https://raw.githubusercontent.com/HyNuwa/novo/master/docs/videos/Novo-Stellar-Testnet.mp4)
-
-**[▶ Watch the 75-second demo](https://raw.githubusercontent.com/HyNuwa/novo/master/docs/videos/Novo-Stellar-Testnet.mp4)** · Spanish audio and captions · 1080p MP4 (15 MB)
+## Video walkthrough
 
 Follow a payment from the initial quote to the team split, then see how milestone escrow works and verify a separate release on Stellar Testnet.
+
+https://github.com/user-attachments/assets/38c459cb-0b5b-49a2-b78a-6a3705451aac
+
+75 seconds · Spanish audio and captions · [Download the original MP4 (1080p, 15 MB)](https://raw.githubusercontent.com/HyNuwa/novo/master/docs/videos/Novo-Stellar-Testnet.mp4)
 
 > **Testnet pilot only.** The screenshots show the interactive demo with sample data. It does not publish links, connect a wallet or transfer funds.
 
 ## Live demo
+
+![Novo showing a 500 USDC quote, a 450 USDC early price and a 70/30 team split](docs/screenshots/home.png)
 
 Open [novoweb-production-6a96a63f.up.railway.app](https://novoweb-production-6a96a63f.up.railway.app) on Railway (`Postgres` + `web` + `worker`):
 
